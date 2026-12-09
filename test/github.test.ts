@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fetchRepository } from "../src/lib/github";
+import { ScanError } from "../src/lib/scan-message";
+
+const sha = "a".repeat(40);
+const repo = "fixture/ordinary";
+const api = `https://api.github.com/repos/${repo}`;
+const raw = `https://raw.githubusercontent.com/${repo}/${sha}`;
+const expectedPaths = [
+  "package.json",
+  ".vscode/tasks.json",
+  ".devcontainer/devcontainer.json",
+  ".devcontainer.json",
+];
+
+function hasErrorKey(key: string) {
+  return (error: unknown) => error instanceof ScanError && error.localized.key === key;
+}
+
+function assertPinnedPaths(requests: string[], first: string) {
+  assert.equal(requests[0], first);
+  assert.deepEqual(new Set(requests.slice(1)), new Set(expectedPaths.map(path => `${raw}/${path}`)));
+  assert.equal(requests.length, 5);
+}
+
+test("a bare repository scans the default branch and pins all file requests", async (t) => {
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    requests.push(url);
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.redirect, "error");
+    if (url === `${api}/commits?per_page=1`) return Response.json([{ sha }]);
+    if (url === `${raw}/package.json`) return new Response("{}");
+    return new Response(null, { status: 404 });
+  });
+
+  const report = await fetchRepository(repo);
+
+  assert.equal(report.name, repo);
+  assert.equal(report.sha, sha);
+  assert.deepEqual(report.files["package.json"], { status: "read", text: "{}" });
+  assert.deepEqual(report.files[".vscode/tasks.json"], { status: "missing" });
+  assertPinnedPaths(requests, `${api}/commits?per_page=1`);
+});
+
+test("a slash-containing branch is resolved by its full name", async (t) => {
+  const requests: string[] = [];
+  const branch = "feature/docs";
+  const endpoint = `${api}/branches/${encodeURIComponent(branch)}`;
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requests.push(url);
+    if (url === endpoint) return Response.json({ name: branch, commit: { sha } });
+    return new Response(null, { status: 404 });
+  });
+
+  assert.equal((await fetchRepository(`https://github.com/${repo}/tree/feature/docs?plain=1`)).sha, sha);
+  assertPinnedPaths(requests, endpoint);
+});
+
+test("a full SHA URL resolves that exact commit", async (t) => {
+  const requests: string[] = [];
+  const endpoint = `${api}/commits/${sha}`;
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requests.push(url);
+    if (url === endpoint) return Response.json({ sha });
+    return new Response(null, { status: 404 });
+  });
+
+  assert.equal((await fetchRepository(`https://github.com/${repo}/commit/${sha}#diff-sample`)).sha, sha);
+  assertPinnedPaths(requests, endpoint);
+});
+
+test("a missing branch fails without falling back to default or reading any files", async (t) => {
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requests.push(url);
+    return new Response(null, { status: 404 });
+  });
+
+  await assert.rejects(fetchRepository(`https://github.com/${repo}/tree/unfinished`), hasErrorKey("refNotFound"));
+  assert.deepEqual(requests, [`${api}/branches/unfinished`]);
+});
+
+test("an unexpected commit SHA is rejected before any source file requests", async (t) => {
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requests.push(url);
+    return Response.json({ sha: "b".repeat(40) });
+  });
+
+  await assert.rejects(fetchRepository(`https://github.com/${repo}/commit/${sha}`), hasErrorKey("invalidCommit"));
+  assert.deepEqual(requests, [`${api}/commits/${sha}`]);
+});
+
+test("unsupported URL shapes are rejected without fetching", async (t) => {
+  const request = t.mock.method(globalThis, "fetch", async () => new Response());
+  for (const input of [
+    `https://example.org/${repo}/tree/main`,
+    `https://github.com/${repo}/commit/aaaa`,
+    `https://github.com/${repo}/tree/%2e%2e`,
+    `https://github.com/${repo}/tree/main%2f%2fdocs`,
+  ]) {
+    await assert.rejects(fetchRepository(input), hasErrorKey("invalidRepository"));
+  }
+
+  assert.equal(request.mock.callCount(), 0);
+});

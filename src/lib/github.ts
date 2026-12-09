@@ -1,0 +1,234 @@
+import { ScanError, type ScanMessage } from "./scan-message";
+
+const configurationPaths = [
+  "package.json",
+  ".vscode/tasks.json",
+  ".devcontainer/devcontainer.json",
+  ".devcontainer.json",
+] as const;
+
+const requestTimeoutMs = 12_000;
+const maxResponseBytes = 256 * 1024;
+
+type RepositoryFile =
+  | { status: "read"; text: string }
+  | { status: "missing" }
+  | { status: "unavailable"; reason: ScanMessage };
+
+type Repository = {
+  name: string;
+  sha: string;
+  files: Record<string, RepositoryFile>;
+};
+
+const fullSha = /^[a-f0-9]{40}$/i;
+
+type RepositoryRef = { kind: "branch" | "commit"; value: string };
+
+function branchName(encoded: string): string {
+  let name: string;
+  try {
+    name = decodeURIComponent(encoded);
+  } catch {
+    throw new ScanError({ key: "invalidRepository" });
+  }
+
+  // Git ref names are single path values, even when the branch contains slashes.
+  if (
+    name === "@" || name.endsWith(".") || name.includes("..") || name.includes("@{") ||
+    /[\s~^:?*\[\\]/.test(name) ||
+    [...name].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) ||
+    name.split("/").some((part) => !part || part.startsWith(".") || part.endsWith(".lock"))
+  ) {
+    throw new ScanError({ key: "invalidRepository" });
+  }
+
+  return name;
+}
+
+function repositoryTarget(input: string): { name: string; ref?: RepositoryRef } {
+  const match = input.trim().match(
+    /^((?:https:\/\/)?github\.com\/)?([a-z\d](?:[a-z\d-]{0,37}[a-z\d])?)\/([a-z\d._-]{1,104})(?:\/(tree|commit)\/([^\r\n?#]+?))?\/?([?#][^\r\n]*)?$/i,
+  );
+  const host = match?.[1];
+  const owner = match?.[2];
+  const repo = match?.[3].replace(/\.git$/i, "");
+  const refPath = match?.[4]?.toLowerCase();
+  const value = match?.[5];
+
+  if (!owner || !repo || repo.length > 100 || repo === "." || repo === ".." ||
+      (!host && (refPath || match?.[6]))) {
+    throw new ScanError({ key: "invalidRepository" });
+  }
+
+  const name = `${owner}/${repo}`;
+  if (value === undefined) return { name };
+  if (refPath === "tree") return { name, ref: { kind: "branch", value: branchName(value) } };
+  if (!fullSha.test(value)) throw new ScanError({ key: "invalidRepository" });
+
+  return { name, ref: { kind: "commit", value } };
+}
+
+async function request(url: string): Promise<Response> {
+  try {
+    return await fetch(url, {
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(requestTimeoutMs),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new ScanError({ key: "timeout" });
+    }
+
+    throw new ScanError({ key: "connection" });
+  }
+}
+
+async function readText(response: Response): Promise<string> {
+  if (Number(response.headers.get("content-length")) > maxResponseBytes) {
+    void response.body?.cancel().catch(() => {});
+    throw new ScanError({ key: "sizeLimit" });
+  }
+
+  const reader = response.body?.getReader();
+
+  if (!reader) {
+    return "";
+  }
+
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytesRead = 0;
+  let text = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) {
+        return text + decoder.decode();
+      }
+
+      bytesRead += value.byteLength;
+
+      if (bytesRead > maxResponseBytes) {
+        throw new ScanError({ key: "sizeLimit" });
+      }
+
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    if (error instanceof TypeError) {
+      throw new ScanError({ key: "invalidEncoding" });
+    }
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new ScanError({ key: "timeout" });
+    }
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function requestFailure(response: Response): ScanMessage {
+  if (
+    response.status === 429 ||
+    (response.status === 403 &&
+      (response.headers.get("x-ratelimit-remaining") === "0" ||
+        response.headers.has("retry-after")))
+  ) {
+    return { key: "rateLimit" };
+  }
+
+  return { key: "httpStatus", values: { status: response.status } };
+}
+
+function cancelBody(response: Response): void {
+  void response.body?.cancel().catch(() => {});
+}
+
+async function resolveCommit(name: string, ref?: RepositoryRef): Promise<string> {
+  // With no explicit ref, GitHub lists commits on the repository's default branch.
+  const endpoint = !ref ? "commits?per_page=1"
+    : ref.kind === "branch" ? `branches/${encodeURIComponent(ref.value)}`
+    : `commits/${ref.value}`;
+  const response = await request(`https://api.github.com/repos/${name}/${endpoint}`);
+
+  if (!response.ok) {
+    cancelBody(response);
+
+    switch (response.status) {
+      case 404:
+        throw new ScanError({ key: ref ? "refNotFound" : "repositoryNotFound" });
+      case 409:
+        throw new ScanError({ key: "emptyRepository" });
+      case 422:
+        if (ref) throw new ScanError({ key: "refNotFound" });
+        throw new ScanError(requestFailure(response));
+      default:
+        throw new ScanError(requestFailure(response));
+    }
+  }
+
+  const text = await readText(response);
+  let data: unknown;
+
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new ScanError({ key: "invalidCommitResponse" });
+  }
+
+  if (!ref && Array.isArray(data) && data.length === 0) {
+    throw new ScanError({ key: "emptyRepository" });
+  }
+
+  let sha: unknown;
+  if (ref && data && typeof data === "object") {
+    if (ref.kind === "commit" && "sha" in data) sha = data.sha;
+    if (ref.kind === "branch" && "name" in data && data.name === ref.value && "commit" in data &&
+        data.commit && typeof data.commit === "object" && "sha" in data.commit) sha = data.commit.sha;
+  } else if (!ref && Array.isArray(data)) {
+    sha = data[0]?.sha;
+  }
+
+  if (typeof sha !== "string" || !fullSha.test(sha) ||
+      (ref?.kind === "commit" && sha.toLowerCase() !== ref.value.toLowerCase())) {
+    throw new ScanError({ key: "invalidCommit" });
+  }
+
+  return sha;
+}
+
+async function readConfiguration(name: string, sha: string, path: string): Promise<RepositoryFile> {
+  try {
+    const response = await request(`https://raw.githubusercontent.com/${name}/${sha}/${path}`);
+
+    if (!response.ok) {
+      cancelBody(response);
+      if (response.status === 404) {
+        return { status: "missing" };
+      }
+
+      return { status: "unavailable", reason: requestFailure(response) };
+    }
+
+    return { status: "read", text: await readText(response) };
+  } catch (error) {
+    return {
+      status: "unavailable",
+      reason: error instanceof ScanError ? error.localized : { key: "unreadableFile" },
+    };
+  }
+}
+
+export async function fetchRepository(input: string): Promise<Repository> {
+  const { name, ref } = repositoryTarget(input);
+  const sha = await resolveCommit(name, ref);
+  const files = await Promise.all(
+    configurationPaths.map(async (path) => [path, await readConfiguration(name, sha, path)] as const),
+  );
+
+  return { name, sha, files: Object.fromEntries(files) };
+}

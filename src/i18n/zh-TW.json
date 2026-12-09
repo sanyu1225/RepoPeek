@@ -1,0 +1,81 @@
+{
+  "Meta": {
+    "title": "RepoPeek｜Clone 前先掃描 GitHub repo",
+    "description": "貼上公開 GitHub repo 的網址，就能檢查開啟資料夾、安裝 npm 套件或啟動 Dev Container 時可能執行的指令。"
+  },
+  "Home": {
+    "heading": "掃描倉庫",
+    "intro": "Clone 前先看看這個 repo 有哪些指令會自動執行。",
+    "scope": "檢查範圍",
+    "editor": "開啟資料夾時的自動任務",
+    "install": "npm 安裝時會跑的腳本",
+    "container": "容器建立、啟動等階段的指令",
+    "note": "RepoPeek 只在瀏覽器讀取指定設定檔，不會執行 repo 裡的程式碼。"
+  },
+  "Access": {
+    "title": "拿到連結，就能開始掃描",
+    "intro": "現在可以貼連結掃描，之後也能直接從 GitHub 開始。",
+    "webTitle": "網頁版",
+    "webDescription": "貼上公開的 GitHub repo、分支或 commit 網址，就能開始掃描。",
+    "webAction": "前往網頁掃描",
+    "extensionTitle": "瀏覽器擴充套件",
+    "planned": "規劃中",
+    "extensionDescription": "在你正在看的 GitHub repo 頁面上，直接開啟 RepoPeek 掃描。"
+  },
+  "Navigation": {
+    "language": "介面語言",
+    "theme": "色彩主題",
+    "system": "跟隨裝置",
+    "light": "亮色",
+    "dark": "暗色"
+  },
+  "Scanner": {
+    "new": "掃描設定",
+    "public": "支援公開 GitHub repo",
+    "input": "GitHub repo 網址",
+    "submit": "開始掃描",
+    "scanning": "掃描中…",
+    "hint": "貼上 GitHub repo、分支或 commit 的網址，也可以輸入 <code>owner/repo</code>。",
+    "example": "看範例",
+    "exampleName": "範例 repo",
+    "fetching": "正在讀取 repo 的設定檔。",
+    "ready": "掃描完成，找到 {count, number} 項自動執行設定。",
+    "report": "掃描報告",
+    "sample": "範例報告",
+    "commit": "Commit",
+    "incomplete": "有些檔案沒掃到。請展開下方的檢查明細。",
+    "empty": "已檢查的檔案中，沒有找到這幾類自動執行設定。",
+    "coverage": "檢查明細",
+    "checked": "已檢查",
+    "missing": "檔案不存在",
+    "unavailable": "無法檢查",
+    "Editor": "編輯器",
+    "Install": "安裝",
+    "Container": "容器"
+  },
+  "ScanMessage": {
+    "invalidRepository": "請貼上公開 GitHub repo 的網址，或輸入 owner/repo。",
+    "timeout": "GitHub 回應逾時，請再試一次。",
+    "connection": "連不上 GitHub。請確認網路連線和 repo 網址。",
+    "sizeLimit": "GitHub 回傳的內容超過 256 KB 讀取上限。",
+    "invalidEncoding": "無法以 UTF-8 讀取 GitHub 回傳的內容。",
+    "rateLimit": "GitHub 的請求次數已達上限，請稍後再試。",
+    "httpStatus": "GitHub 回傳 HTTP {status}。",
+    "repositoryNotFound": "GitHub 找不到這個 repo。請確認網址正確，且 repo 為公開。",
+    "refNotFound": "GitHub 找不到這個分支或 commit。請確認連結後再試一次。",
+    "emptyRepository": "這個 repo 還沒有可掃描的 commit。",
+    "invalidCommitResponse": "無法讀取 GitHub 回傳的 commit 資料。",
+    "invalidCommit": "GitHub 沒有回傳可用的 commit SHA。",
+    "unreadableFile": "無法讀取此檔案。",
+    "scanFailed": "無法完成掃描，請再試一次。",
+    "installScript": "執行 npm install 時，可能會跑這個指令：{script}",
+    "automaticTask": "開啟資料夾時可能自動執行，視 VS Code 的工作區信任與自動任務設定而定。",
+    "unnamedTask": "任務 {index}",
+    "hostCommand": "初始化時會在主機上執行：{command}",
+    "containerCommand": "進入這個階段時，會在容器裡執行：{command}",
+    "noFileResult": "未取得此檔案的讀取結果。",
+    "invalidJson": "檔案必須包含有效的 JSON 物件。",
+    "invalidJsonc": "檔案必須包含有效的 JSON 物件，可以含有註解。",
+    "invalidFields": "檢查未完成。格式不符的欄位：{fields}。"
+  }
+}

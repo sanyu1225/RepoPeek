@@ -1,0 +1,63 @@
+{
+  "Meta": {
+    "title": "RepoPeek | Check a GitHub repo before you clone",
+    "description": "Check a public GitHub repository for automatic editor tasks, npm install scripts, and Dev Container commands. The scan runs in your browser."
+  },
+  "Home": {
+    "heading": "Repository scanner",
+    "intro": "See what a public GitHub repository is set to run before you clone.",
+    "scope": "What we check",
+    "editor": "Folder-open tasks",
+    "install": "Install lifecycle scripts",
+    "container": "Lifecycle commands",
+    "note": "Scans read selected files in your browser without running repository code."
+  },
+  "Access": {
+    "title": "From link to scan",
+    "intro": "Paste a link into RepoPeek today. Soon you’ll be able to start from GitHub, too.",
+    "webTitle": "Web scanner",
+    "webDescription": "Open RepoPeek and paste a public GitHub repo, branch, or commit link.",
+    "webAction": "Go to web scanner",
+    "extensionTitle": "Browser extension",
+    "planned": "Planned",
+    "extensionDescription": "Start a RepoPeek scan from the GitHub repo page you already have open."
+  },
+  "Navigation": { "language": "Language", "theme": "Color theme", "system": "System", "light": "Light", "dark": "Dark" },
+  "Scanner": {
+    "new": "New scan", "public": "Public GitHub repo", "input": "Repository URL",
+    "submit": "Scan repository", "scanning": "Scanning…",
+    "hint": "Paste a GitHub repo, branch, or commit URL, or enter <code>owner/repo</code>.",
+    "example": "Try an example", "exampleName": "Example repository", "fetching": "Fetching repository files.",
+    "ready": "{count, plural, =0 {Report ready. No execution points found.} one {Report ready. # execution point found.} other {Report ready. # execution points found.}}",
+    "report": "Scan report", "sample": "Sample report", "commit": "Commit",
+    "incomplete": "Some files could not be checked. See file coverage below.",
+    "empty": "No execution points were found in the files checked.",
+    "coverage": "File coverage", "checked": "Checked", "missing": "File absent", "unavailable": "Unavailable",
+    "Editor": "Editor", "Install": "Install", "Container": "Container"
+  },
+  "ScanMessage": {
+    "invalidRepository": "Enter a public GitHub repository URL or owner/repository.",
+    "timeout": "GitHub took too long to respond. Try again.",
+    "connection": "Could not reach GitHub. Check your connection and repository URL.",
+    "sizeLimit": "The GitHub response exceeds the 256 KB read limit.",
+    "invalidEncoding": "The GitHub response could not be read as UTF-8 text.",
+    "rateLimit": "GitHub's request limit was reached. Try again later.",
+    "httpStatus": "GitHub returned HTTP {status}.",
+    "repositoryNotFound": "GitHub could not find this public repository.",
+    "refNotFound": "GitHub could not find that branch or commit. Check the link and try again.",
+    "emptyRepository": "This repository does not have a commit to scan yet.",
+    "invalidCommitResponse": "GitHub returned an unreadable commit response.",
+    "invalidCommit": "GitHub did not provide a valid commit for this repository.",
+    "unreadableFile": "The file could not be read.",
+    "scanFailed": "The scan could not complete. Try again.",
+    "installScript": "May run as part of npm install: {script}",
+    "automaticTask": "Requests automatic execution when the folder opens, subject to VS Code's workspace trust and automatic task settings.",
+    "unnamedTask": "Task {index}",
+    "hostCommand": "Configured to run on the host during initialization: {command}",
+    "containerCommand": "Configured to run in the container at this lifecycle step: {command}",
+    "noFileResult": "No file result was supplied.",
+    "invalidJson": "The file must contain a valid JSON object.",
+    "invalidJsonc": "The file must contain a valid JSON object. Comments are allowed.",
+    "invalidFields": "Check incomplete. Invalid fields: {fields}."
+  }
+}

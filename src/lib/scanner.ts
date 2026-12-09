@@ -1,0 +1,321 @@
+import { parse, parseTree, type JSONPath, type Node, type ParseError } from "jsonc-parser";
+import type { ScanMessage } from "./scan-message";
+
+export type FileResult =
+  | { status: "read"; text: string }
+  | { status: "missing" }
+  | { status: "unavailable"; reason: ScanMessage };
+
+type Finding = {
+  phase: "Editor" | "Install" | "Container";
+  title: string | ScanMessage;
+  path: string;
+  line?: number;
+  detail: ScanMessage;
+};
+
+export type ScanReport = {
+  findings: Finding[];
+  checks: {
+    path: string;
+    status: "checked" | "missing" | "unavailable";
+    reason?: ScanMessage;
+  }[];
+};
+
+type Config = Record<string, unknown>;
+type Inspection = {
+  findings: (Finding & { settingPath: JSONPath })[];
+  invalid: string[];
+};
+
+const packagePath = "package.json";
+const tasksPath = ".vscode/tasks.json";
+const containerPaths = [".devcontainer/devcontainer.json", ".devcontainer.json"];
+const checkPaths = [packagePath, tasksPath, ...containerPaths];
+
+const installHooks = [
+  "preinstall",
+  "install",
+  "postinstall",
+  "prepublish",
+  "preprepare",
+  "prepare",
+  "postprepare",
+];
+
+const containerHooks = [
+  "initializeCommand",
+  "onCreateCommand",
+  "updateContentCommand",
+  "postCreateCommand",
+  "postStartCommand",
+  "postAttachCommand",
+];
+
+function isConfig(value: unknown): value is Config {
+  return typeof value === "object" && value !== null &&
+    Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function ownValue(config: Config, key: string): unknown {
+  return Object.prototype.hasOwnProperty.call(config, key) ? config[key] : undefined;
+}
+
+function parseConfig(text: string, path: string): Config | undefined {
+  const source = text.replace(/^\uFEFF/, "");
+  try {
+    const errors: ParseError[] = [];
+    const value: unknown = path === packagePath
+      ? JSON.parse(source)
+      : parse(source, errors, { allowTrailingComma: true });
+    return errors.length === 0 && isConfig(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sourceLocations(source: string, path: string) {
+  const errors: ParseError[] = [];
+  let root: Node | undefined;
+  try {
+    root = parseTree(source, errors, {
+      allowTrailingComma: path !== packagePath,
+      disallowComments: path === packagePath,
+    });
+  } catch {
+    return undefined;
+  }
+  if (!root || errors.length > 0) return undefined;
+
+  const lineStarts = [0];
+  for (const breakMatch of source.matchAll(/\r\n|\n|\r/g)) {
+    lineStarts.push(breakMatch.index + breakMatch[0].length);
+  }
+
+  return { root, lineStarts };
+}
+
+function settingOffset(root: Node, settingPath: JSONPath): number | undefined {
+  let node = root;
+  let offset = root.offset;
+  for (const key of settingPath) {
+    if (typeof key === "number") {
+      const item = node.type === "array" ? node.children?.[key] : undefined;
+      if (!item) return undefined;
+      node = item;
+      offset = item.offset;
+      continue;
+    }
+
+    if (node.type !== "object") return undefined;
+    let property: Node | undefined;
+    // The config parser uses the last occurrence when an object repeats a key.
+    for (const candidate of node.children ?? []) {
+      if (candidate.children?.[0]?.value === key) property = candidate;
+    }
+    const value = property?.children?.[1];
+    if (!property || !value) return undefined;
+    node = value;
+    offset = property.offset;
+  }
+  return offset;
+}
+
+function settingLine(locations: ReturnType<typeof sourceLocations>, settingPath: JSONPath): number | undefined {
+  if (!locations) return undefined;
+  const offset = settingOffset(locations.root, settingPath);
+  if (offset === undefined) return undefined;
+
+  const { lineStarts } = locations;
+  let low = 0;
+  let high = lineStarts.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (lineStarts[mid] <= offset) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function installFindings(config: Config, path: string): Inspection {
+  const findings: Inspection["findings"] = [];
+  const invalid: string[] = [];
+  const scripts = ownValue(config, "scripts");
+  if (scripts === undefined) return { findings, invalid };
+  if (!isConfig(scripts)) return { findings, invalid: ["scripts"] };
+
+  for (const hook of installHooks) {
+    const script = ownValue(scripts, hook);
+    if (script === undefined) continue;
+    if (typeof script !== "string") {
+      invalid.push(`scripts.${hook}`);
+    } else if (script.trim()) {
+      findings.push({
+        phase: "Install",
+        title: `npm ${hook}`,
+        path,
+        settingPath: ["scripts", hook],
+        detail: { key: "installScript", values: { script } },
+      });
+    }
+  }
+  return { findings, invalid };
+}
+
+function editorFindings(config: Config, path: string): Inspection {
+  const findings: Inspection["findings"] = [];
+  const invalid: string[] = [];
+  const tasks = ownValue(config, "tasks");
+  if (tasks === undefined) return { findings, invalid };
+  if (!Array.isArray(tasks)) return { findings, invalid: ["tasks"] };
+
+  for (const [index, task] of tasks.entries()) {
+    const taskPath = `tasks[${index}]`;
+    if (!isConfig(task)) {
+      invalid.push(taskPath);
+      continue;
+    }
+    const runOptions = ownValue(task, "runOptions");
+    if (runOptions === undefined) continue;
+    if (!isConfig(runOptions)) {
+      invalid.push(`${taskPath}.runOptions`);
+      continue;
+    }
+    const runOn = ownValue(runOptions, "runOn");
+    if (runOn !== undefined && typeof runOn !== "string") {
+      invalid.push(`${taskPath}.runOptions.runOn`);
+      continue;
+    }
+    if (runOn === "folderOpen") {
+      const taskLabel = ownValue(task, "label");
+      const label = typeof taskLabel === "string" && taskLabel.trim()
+        ? taskLabel
+        : { key: "unnamedTask" as const, values: { index: index + 1 } };
+      findings.push({
+        phase: "Editor",
+        title: label,
+        path,
+        settingPath: ["tasks", index, "runOptions", "runOn"],
+        detail: { key: "automaticTask" },
+      });
+    }
+  }
+  return { findings, invalid };
+}
+
+function isCommand(value: unknown): value is string | string[] {
+  return (typeof value === "string" && value.trim().length > 0) ||
+    (Array.isArray(value) && value.length > 0 &&
+      typeof value[0] === "string" && value[0].trim().length > 0 &&
+      value.every((part: unknown) => typeof part === "string"));
+}
+
+function describeCommand(value: string | string[]): string {
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+function containerFindings(config: Config, path: string): Inspection {
+  const findings: Inspection["findings"] = [];
+  const invalid: string[] = [];
+  for (const hook of containerHooks) {
+    const value = ownValue(config, hook);
+    if (value === undefined) continue;
+    const key = hook === "initializeCommand" ? "hostCommand" : "containerCommand";
+
+    if (isCommand(value)) {
+      findings.push({
+        phase: "Container",
+        title: hook,
+        path,
+        settingPath: [hook],
+        detail: { key, values: { command: describeCommand(value) } },
+      });
+    } else if (isConfig(value)) {
+      for (const [name, command] of Object.entries(value)) {
+        if (!isCommand(command)) {
+          invalid.push(`${hook}.${name}`);
+          continue;
+        }
+        findings.push({
+          phase: "Container",
+          title: `${hook} · ${name}`,
+          path,
+          settingPath: [hook, name],
+          detail: { key, values: { command: describeCommand(command) } },
+        });
+      }
+    } else {
+      invalid.push(hook);
+    }
+  }
+  return { findings, invalid };
+}
+
+export function analyze(files: Record<string, FileResult>): ScanReport {
+  const report: ScanReport = { findings: [], checks: [] };
+
+  for (const path of checkPaths) {
+    const file = files[path];
+    if (!file) {
+      report.checks.push({ path, status: "unavailable", reason: { key: "noFileResult" } });
+      continue;
+    }
+    if (file.status === "missing") {
+      report.checks.push({ path, status: "missing" });
+      continue;
+    }
+    if (file.status === "unavailable") {
+      report.checks.push({ path, status: "unavailable", reason: file.reason });
+      continue;
+    }
+
+    const config = parseConfig(file.text, path);
+    if (!config) {
+      report.checks.push({
+        path,
+        status: "unavailable",
+        reason: { key: path === packagePath ? "invalidJson" : "invalidJsonc" },
+      });
+      continue;
+    }
+
+    const inspect = path === packagePath ? installFindings :
+      path === tasksPath ? editorFindings : containerFindings;
+    const { findings, invalid } = inspect(config, path);
+    if (findings.length > 0) {
+      const locations = sourceLocations(file.text.replace(/^\uFEFF/, ""), path);
+      for (const { settingPath, ...finding } of findings) {
+        const line = settingLine(locations, settingPath);
+        report.findings.push(line === undefined ? finding : { ...finding, line });
+      }
+    }
+    report.checks.push(invalid.length > 0
+      ? { path, status: "unavailable", reason: { key: "invalidFields", values: { fields: invalid.join(", ") } } }
+      : { path, status: "checked" });
+  }
+
+  return report;
+}
+
+export const exampleFiles: Record<string, FileResult> = {
+  [packagePath]: {
+    status: "read",
+    text: JSON.stringify({ scripts: { postinstall: "echo example install" } }),
+  },
+  [tasksPath]: {
+    status: "read",
+    text: JSON.stringify({
+      tasks: [{
+        type: "shell",
+        command: "echo hello",
+        runOptions: { runOn: "folderOpen" },
+      }],
+    }),
+  },
+  [containerPaths[0]]: {
+    status: "read",
+    text: JSON.stringify({ postCreateCommand: ["echo", "example container setup"] }),
+  },
+  [containerPaths[1]]: { status: "missing" },
+};
