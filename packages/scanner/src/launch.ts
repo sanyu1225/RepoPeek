@@ -37,6 +37,48 @@ function stringLiteral(value: unknown) {
     : undefined;
 }
 
+type Binding = "module" | "method" | "local";
+type Scope = { parent?: Scope; bindings: Map<string, Binding>; functionScope?: boolean };
+
+function lookup(scope: Scope | undefined, name: unknown): Binding | undefined {
+  if (typeof name !== "string") return;
+  while (scope) {
+    if (scope.bindings.has(name)) return scope.bindings.get(name);
+    scope = scope.parent;
+  }
+}
+
+function bind(scope: Scope, pattern: unknown, kind: Binding = "local") {
+  if (!isNode(pattern)) return;
+  if (pattern.type === "Identifier" && typeof pattern.name === "string") scope.bindings.set(pattern.name, kind);
+  if (pattern.type === "AssignmentPattern") bind(scope, pattern.left, kind);
+  if (pattern.type === "RestElement") bind(scope, pattern.argument);
+  if (pattern.type === "ArrayPattern" && Array.isArray(pattern.elements))
+    for (const element of pattern.elements) bind(scope, element);
+  if (pattern.type === "ObjectPattern" && Array.isArray(pattern.properties))
+    for (const prop of pattern.properties) if (isNode(prop)) bind(scope, prop.value ?? prop.argument);
+}
+
+function httpModule(value: unknown) {
+  return typeof value === "string" && /^(?:node:)?https?$/.test(value);
+}
+
+function httpRequire(node: unknown, scope: Scope) {
+  return isNode(node) && node.type === "CallExpression" && identifier(node.callee, "require") &&
+    !lookup(scope, "require") && Array.isArray(node.arguments) && httpModule(stringLiteral(node.arguments[0]));
+}
+
+function method(node: unknown, computed: unknown) {
+  const name = !computed && isNode(node) ? node.name ?? stringLiteral(node) : stringLiteral(node);
+  return name === "get" || name === "request";
+}
+
+function httpMember(node: unknown, scope: Scope) {
+  if (!isNode(node) || node.type !== "MemberExpression" || !method(node.property, node.computed)) return false;
+  return httpRequire(node.object, scope) || (isNode(node.object) && node.object.type === "Identifier" &&
+    lookup(scope, node.object.name) === "module");
+}
+
 export function inspectSource(text: string, path: string) {
   const plugins: ParserPlugin[] = ["estree"];
   if (/\.[cm]?tsx?$/.test(path)) plugins.push("typescript");
@@ -59,9 +101,38 @@ export function inspectSource(text: string, path: string) {
   let network: number | undefined;
   let evaluation: number | undefined;
   let subprocess: number | undefined;
-  const nodes = [root];
+  const scopeRoot: Scope = { bindings: new Map(), functionScope: true };
+  const calls: { node: SyntaxNode; scope: Scope }[] = [];
+  const declarations: { node: SyntaxNode; scope: Scope; target: Scope }[] = [];
+  const nodes = [{ node: root, scope: scopeRoot }];
   while (nodes.length) {
-    const node = nodes.pop()!;
+    const current = nodes.pop()!;
+    const node = current.node;
+    let scope = current.scope;
+    const fn = ["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"].includes(node.type);
+    if (node.type === "FunctionDeclaration" || node.type === "ClassDeclaration") bind(scope, node.id);
+    if (fn || ["BlockStatement", "CatchClause", "ForStatement", "ForOfStatement", "ForInStatement", "SwitchStatement"].includes(node.type)) {
+      scope = { parent: scope, bindings: new Map(), functionScope: fn };
+      if (fn) {
+        bind(scope, node.id);
+        if (Array.isArray(node.params)) for (const param of node.params) bind(scope, param);
+      } else if (node.type === "CatchClause") bind(scope, node.param);
+    }
+    if (node.type === "VariableDeclaration" && Array.isArray(node.declarations)) {
+      let target = scope;
+      while (node.kind === "var" && !target.functionScope && target.parent) target = target.parent;
+      for (const decl of node.declarations) if (isNode(decl)) {
+        bind(target, decl.id);
+        declarations.push({ node: decl, scope, target });
+      }
+    }
+    if (node.type === "ImportDeclaration" && Array.isArray(node.specifiers)) {
+      for (const spec of node.specifiers) if (isNode(spec)) {
+        const builtin = httpModule(stringLiteral(node.source)) && node.importKind !== "type" && spec.importKind !== "type";
+        const namespace = spec.type !== "ImportSpecifier" || identifier(spec.imported, "default");
+        bind(scope, spec.local, builtin && namespace ? "module" : builtin && method(spec.imported, false) ? "method" : "local");
+      }
+    }
     const call = node.type === "CallExpression";
     const commonJS = call && identifier(node.callee, "require");
     const args = Array.isArray(node.arguments) ? node.arguments : [];
@@ -76,17 +147,34 @@ export function inspectSource(text: string, path: string) {
       }
       if (specifier === undefined && (commonJS || node.type === "ImportExpression")) dynamic = true;
     }
+    if (call) calls.push({ node, scope });
     if (call && identifier(node.callee, "fetch")) network = Math.min(network ?? Infinity, node.loc?.start.line ?? Infinity);
     if ((call && identifier(node.callee, "eval")) ||
         ((call || node.type === "NewExpression") && identifier(node.callee, "Function"))) {
       evaluation = Math.min(evaluation ?? Infinity, node.loc?.start.line ?? Infinity);
     }
     for (const value of Object.values(node)) {
-      if (isNode(value)) nodes.push(value);
+      if (isNode(value)) nodes.push({ node: value, scope });
       if (Array.isArray(value)) {
-        for (const child of value) if (isNode(child)) nodes.push(child);
+        for (const child of value) if (isNode(child)) nodes.push({ node: child, scope });
       }
     }
+  }
+  for (const { node, scope, target } of declarations) {
+    if (!httpRequire(node.init, scope)) continue;
+    if (isNode(node.id) && node.id.type === "ObjectPattern" && Array.isArray(node.id.properties)) {
+      for (const prop of node.id.properties) {
+        if (isNode(prop) && method(prop.key, prop.computed)) bind(target, prop.value, "method");
+      }
+    } else bind(target, node.id, "module");
+  }
+  for (const { node, scope, target } of declarations) {
+    if (httpMember(node.init, scope)) bind(target, node.id, "method");
+  }
+  for (const { node, scope } of calls) {
+    const callee = node.callee;
+    if (httpMember(callee, scope) || (isNode(callee) && callee.type === "Identifier" && lookup(scope, callee.name) === "method"))
+      network = Math.min(network ?? Infinity, node.loc?.start.line ?? Infinity);
   }
   return { imports, dynamic, network, evaluation, subprocess };
 }

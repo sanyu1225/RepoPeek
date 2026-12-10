@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FileResult } from "../src/index";
-import { analyzeLaunch } from "../src/launch";
+import { analyzeLaunch, inspectSource } from "../src/launch";
 
 function launch(scripts: Record<string, string>, sources: Record<string, string>) {
   const paths: string[] = [];
@@ -148,4 +148,31 @@ test("honors explicit local framework roots and Vite config paths", async () => 
     assert.ok(paths.includes(path), path);
   }
   assert.ok(result.checks.some(check => check.reason?.key === "launchFrameworkCoverage"));
+});
+
+test("recognizes HTTP(S) calls via ESM and CommonJS aliases at the call line", () => {
+  for (const mod of ["http", "https", "node:http", "node:https"]) {
+    for (const method of ["get", "request"]) {
+      for (const [declaration, call] of [
+        [`import client from "${mod}";`, `client.${method}()`],
+        [`import * as client from "${mod}";`, `client.${method}()`],
+        [`import { ${method} as send } from "${mod}";`, "send()"],
+        [`const client = require("${mod}");`, `client.${method}()`],
+        [`const { ${method}: send } = require("${mod}");`, "send()"],
+        [`const send = require("${mod}").${method};`, "send()"],
+        ["", `require("${mod}").${method}()`],
+      ]) assert.equal(inspectSource(declaration + "\n" + call, "sample.js")?.network, 2);
+    }
+  }
+});
+
+test("ignores unrelated, unused, type-only and shadowed HTTP names", () => {
+  for (const text of [
+    'import client from "https"; client.Agent();',
+    'import { get } from "./local"; get();',
+    'import { get as send } from "http"; function demo(send) { send(); }',
+    'import client from "http"; { client.get(); const client = other; }',
+    'function demo(require) { require("https").request(); }',
+    'import type { get } from "http";',
+  ]) assert.equal(inspectSource(text, "sample.ts")?.network, undefined);
 });

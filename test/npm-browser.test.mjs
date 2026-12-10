@@ -33,7 +33,7 @@ const tarball = archive([
   ...Array.from({ length: 16 }, (_, i) => [`filler-${i}.js`, "export default 1"]),
   ...hooks.slice(0, 2).map(hook => [`${hook}.js`, 'import "node:child_process";\nexport const sample = () => fetch("/fixture");']),
   ["postinstall.js", 'import "./scripts/network.js";\nrequire("./scripts/setup.cjs");'],
-  ["scripts/network.js", 'export const sample = () => fetch("/fixture");'],
+  ["scripts/network.js", 'import { get as read } from "node:https"; export const sample = () => read("/fixture");'],
   ["scripts/setup.cjs", 'require("node:child_process");'],
   ["package.json", JSON.stringify({ scripts: {
     preinstall: "node preinstall.js", install: "node install.js",
