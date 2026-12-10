@@ -10,6 +10,7 @@ const raw = `https://raw.githubusercontent.com/${repo}/${sha}`;
 const expectedPaths = [
   "package.json",
   ".vscode/tasks.json",
+  ".vscode/settings.json",
   ".devcontainer/devcontainer.json",
   ".devcontainer.json",
 ];
@@ -21,7 +22,7 @@ function hasErrorKey(key: string) {
 function assertPinnedPaths(requests: string[], first: string) {
   assert.equal(requests[0], first);
   assert.deepEqual(new Set(requests.slice(1)), new Set(expectedPaths.map(path => `${raw}/${path}`)));
-  assert.equal(requests.length, 5);
+  assert.equal(requests.length, expectedPaths.length + 1);
 }
 
 test("a bare repository scans the default branch and pins all file requests", async (t) => {

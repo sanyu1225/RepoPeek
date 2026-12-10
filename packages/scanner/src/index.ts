@@ -1,4 +1,5 @@
 import { parse, parseTree, type JSONPath, type Node, type ParseError } from "jsonc-parser";
+
 export type ScanMessage<Key extends string = string> = {
   key: Key;
   values?: Record<string, string | number>;
@@ -11,14 +12,18 @@ export type FileResult<Reason extends ScanMessage = ScanMessage> =
 
 type RuleMessage = ScanMessage<
   "installScript" | "automaticTask" | "unnamedTask" | "hostCommand" |
-  "containerCommand" | "noFileResult" | "invalidJson" | "invalidJsonc" | "invalidFields"
+  "containerCommand" | "noFileResult" | "invalidJson" | "invalidJsonc" | "invalidFields" |
+  "launchLimit" | "launchFrameworkCoverage" | "launchUnsupported" | "launchParse" | "launchDynamic" | "launchMissing" |
+  "launchEvalTitle" | "launchEval" | "launchProcessTitle" | "launchProcess" |
+  "terminalProfileTitle" | "terminalProfileCommand" | "terminalDefaultCommand"
 >;
 
 type Finding = {
-  phase: "Editor" | "Install" | "Container";
+  phase: "Editor" | "Install" | "Container" | "Run";
   title: string | RuleMessage;
   path: string;
   line?: number;
+  chain?: string[];
   detail: RuleMessage;
 };
 
@@ -39,8 +44,15 @@ type Inspection = {
 
 const packagePath = "package.json";
 const tasksPath = ".vscode/tasks.json";
+const settingsPath = ".vscode/settings.json";
 const containerPaths = [".devcontainer/devcontainer.json", ".devcontainer.json"];
-const checkPaths = [packagePath, tasksPath, ...containerPaths];
+const inspectors = {
+  [packagePath]: installFindings,
+  [tasksPath]: editorFindings,
+  [settingsPath]: terminalFindings,
+  [containerPaths[0]]: containerFindings,
+  [containerPaths[1]]: containerFindings,
+};
 
 const installHooks = [
   "preinstall",
@@ -212,6 +224,76 @@ function editorFindings(config: Config, path: string): Inspection {
   return { findings, invalid };
 }
 
+const terminalPlatforms = {
+  windows: "Windows",
+  osx: "macOS",
+  linux: "Linux",
+} as const;
+
+function terminalCommandFlag(args: string | string[]): string | undefined {
+  // VS Code accepts a string on Windows as well as a list of individual arguments.
+  const tokens = typeof args === "string" ? args.trim().split(/\s+/) : args;
+  for (const [index, token] of tokens.entries()) {
+    if (token === "--") break;
+    const flag = token.split("=", 1)[0];
+    const commandFlag = /^-(?:[eiluvx]*c|c[eiluvx]*|command(?:withargs)?|encodedcommand|enc)$/i.test(flag) ||
+      /^\/[ck]$/i.test(flag);
+    if (commandFlag && (token.includes("=") || tokens.slice(index + 1).some(argument => argument.trim()))) {
+      return flag;
+    }
+  }
+  return undefined;
+}
+
+function terminalFindings(config: Config, path: string): Inspection {
+  const findings: Inspection["findings"] = [];
+  const invalid: string[] = [];
+
+  for (const [platform, label] of Object.entries(terminalPlatforms)) {
+    const profilesKey = `terminal.integrated.profiles.${platform}`;
+    const defaultKey = `terminal.integrated.defaultProfile.${platform}`;
+    const profiles = ownValue(config, profilesKey);
+    const defaultProfile = ownValue(config, defaultKey);
+
+    if (defaultProfile != null && typeof defaultProfile !== "string") invalid.push(defaultKey);
+    if (profiles == null) continue;
+    if (!isConfig(profiles)) {
+      invalid.push(profilesKey);
+      continue;
+    }
+
+    for (const [name, profile] of Object.entries(profiles)) {
+      if (profile === null) continue; // null disables a profile.
+      if (!isConfig(profile)) {
+        invalid.push(`${profilesKey}.${name}`);
+        continue;
+      }
+      const args = ownValue(profile, "args");
+      if (args === undefined) continue;
+      if (typeof args !== "string" &&
+          !(Array.isArray(args) && args.every(argument => typeof argument === "string"))) {
+        invalid.push(`${profilesKey}.${name}.args`);
+        continue;
+      }
+
+      const flag = terminalCommandFlag(args);
+      if (!flag) continue;
+
+      findings.push({
+        phase: "Editor",
+        title: { key: "terminalProfileTitle", values: { platform: label, name } },
+        path,
+        settingPath: [profilesKey, name, "args"],
+        detail: {
+          key: defaultProfile === name ? "terminalDefaultCommand" : "terminalProfileCommand",
+          values: { flag },
+        },
+      });
+    }
+  }
+  return { findings, invalid };
+}
+
 function isCommand(value: unknown): value is string | string[] {
   return (typeof value === "string" && value.trim().length > 0) ||
     (Array.isArray(value) && value.length > 0 &&
@@ -263,7 +345,7 @@ function containerFindings(config: Config, path: string): Inspection {
 export function analyze<Reason extends ScanMessage>(files: Record<string, FileResult<Reason>>): ScanReport<Reason> {
   const report: ScanReport<Reason> = { findings: [], checks: [] };
 
-  for (const path of checkPaths) {
+  for (const [path, inspect] of Object.entries(inspectors)) {
     const file = files[path];
     if (!file) {
       report.checks.push({ path, status: "unavailable", reason: { key: "noFileResult" } });
@@ -288,8 +370,6 @@ export function analyze<Reason extends ScanMessage>(files: Record<string, FileRe
       continue;
     }
 
-    const inspect = path === packagePath ? installFindings :
-      path === tasksPath ? editorFindings : containerFindings;
     const { findings, invalid } = inspect(config, path);
     if (findings.length > 0) {
       const locations = sourceLocations(file.text.replace(/^\uFEFF/, ""), path);
@@ -321,6 +401,7 @@ export const exampleFiles: Record<string, FileResult> = {
       }],
     }),
   },
+  [settingsPath]: { status: "missing" },
   [containerPaths[0]]: {
     status: "read",
     text: JSON.stringify({ postCreateCommand: ["echo", "example container setup"] }),

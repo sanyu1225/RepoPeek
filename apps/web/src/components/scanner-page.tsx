@@ -4,7 +4,7 @@ import { ThemePreference } from "@/components/theme-preference";
 import { dictionaries, localePaths, type Locale } from "@/i18n/config";
 
 const checks = [
-  ["VS Code", "editor", ".vscode/tasks.json"],
+  ["VS Code", "editor", ".vscode/tasks.json · .vscode/settings.json"],
   ["npm", "install", "package.json"],
   ["Dev Containers", "container", "devcontainer.json"],
 ] as const;
@@ -52,6 +52,11 @@ export function ScannerPage({ locale }: { locale: Locale }) {
                   <code>{path}</code>
                 </li>
               ))}
+              <li>
+                <h3>{Home.launch}</h3>
+                <p>{Home.launchNote}</p>
+                <code>npm run &lt;script&gt;</code>
+              </li>
             </ul>
             <p className="scope-note">{Home.note}</p>
           </aside>

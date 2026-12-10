@@ -2,11 +2,16 @@
   "name": "@repopeek/scanner",
   "version": "0.1.0",
   "private": true,
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./launch": "./src/launch.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "jsonc-parser": "^3.3.1"
+    "@babel/parser": "^7.29.18",
+    "jsonc-parser": "^3.3.1",
+    "parse5": "^7.3.0"
   }
 }

@@ -7,10 +7,12 @@
     "heading": "掃描倉庫",
     "intro": "Clone 前先看看這個 repo 有哪些指令會自動執行。",
     "scope": "檢查範圍",
-    "editor": "開啟資料夾時的自動任務",
+    "editor": "開啟資料夾時的自動任務與終端機設定",
     "install": "npm 安裝時會跑的腳本",
     "container": "容器建立、啟動等階段的指令",
-    "note": "RepoPeek 只在瀏覽器讀取指定設定檔，不會執行 repo 裡的程式碼。"
+    "note": "RepoPeek 只在瀏覽器讀取指定設定檔，不會執行 repo 裡的程式碼。",
+    "launch": "Node.js 啟動腳本",
+    "launchNote": "追蹤直接執行的 Node.js 指令，以及 Vite、Next.js 常見的開發入口。Shell 包裝、外部套件和執行時才決定的檔案可能不在範圍內。"
   },
   "Access": {
     "title": "拿到連結，就能開始掃描",
@@ -30,6 +32,7 @@
     "dark": "暗色"
   },
   "Scanner": {
+    "preview": "報告預覽",
     "new": "掃描設定",
     "public": "支援公開 GitHub repo",
     "input": "GitHub repo 網址",
@@ -43,7 +46,6 @@
     "report": "掃描報告",
     "sample": "範例報告",
     "commit": "Commit",
-    "incomplete": "有些檔案沒掃到。請展開下方的檢查明細。",
     "empty": "已檢查的檔案中，沒有找到這幾類自動執行設定。",
     "coverage": "檢查明細",
     "checked": "已檢查",
@@ -51,7 +53,12 @@
     "unavailable": "無法檢查",
     "Editor": "編輯器",
     "Install": "安裝",
-    "Container": "容器"
+    "Container": "容器",
+    "Run": "啟動",
+    "partialReport": "部分檢查未完成",
+    "partialEmpty": "沒有發現可疑設定，但有些項目還沒掃到。",
+    "coverageComplete": "已完成指定項目的檢查",
+    "coverageCounts": "已檢查 {checked, number} 項，{missing, number} 個檔案不存在，{unavailable, number} 項未能確認。"
   },
   "ScanMessage": {
     "invalidRepository": "請貼上公開 GitHub repo 的網址，或輸入 owner/repo。",
@@ -76,6 +83,19 @@
     "noFileResult": "未取得此檔案的讀取結果。",
     "invalidJson": "檔案必須包含有效的 JSON 物件。",
     "invalidJsonc": "檔案必須包含有效的 JSON 物件，可以含有註解。",
-    "invalidFields": "檢查未完成。格式不符的欄位：{fields}。"
+    "invalidFields": "檢查未完成。格式不符的欄位：{fields}。",
+    "launchLimit": "已達啟動追蹤的檔案數、指令數或深度上限。",
+    "launchUnsupported": "無法用靜態分析追蹤這個指令或匯入。",
+    "launchParse": "此檔案的 JavaScript 語法不受支援或無法解析。",
+    "launchDynamic": "這個檔案有匯入路徑要到執行時才能確定。",
+    "launchMissing": "找不到指向的 JavaScript 檔案。",
+    "launchEvalTitle": "網路請求與動態執行程式碼",
+    "launchEval": "這個檔案同時使用 fetch 和動態執行程式碼。請查看兩者的用途。",
+    "launchProcessTitle": "網路請求與子程序",
+    "launchProcess": "這個檔案同時使用 fetch 和匯入 child_process。請確認兩者是否有關。",
+    "terminalProfileTitle": "{platform} 終端機設定：{name}",
+    "terminalProfileCommand": "這個設定使用可執行指令的 {flag} 參數。用這個設定開啟終端機時，可能會執行其中的指令。",
+    "terminalDefaultCommand": "工作區將這個設定選為預設終端機。開啟預設終端機時，{flag} 可能會觸發執行指令。",
+    "launchFrameworkCoverage": "已檢查框架的常見入口。自訂入口、外掛在執行時的行為與產生的路由不在這次追蹤範圍內。"
   }
 }

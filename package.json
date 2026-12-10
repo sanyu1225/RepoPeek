@@ -7,7 +7,7 @@
     "dev": "npm run dev --workspace=@repopeek/web",
     "build": "npm run build --workspace=@repopeek/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "node test/run.mjs"
+    "test": "node test/run.mjs && npm test --workspace=@repopeek/browser-extension"
   },
   "engines": { "node": ">=20.9.0" },
   "devDependencies": {

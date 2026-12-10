@@ -331,28 +331,50 @@ a, button, input, select, summary {
   color: var(--brand);
 }
 
-.scan-error,
-.scan-notice {
+.scan-error {
   border-radius: var(--radius);
   padding: 0.75rem 1rem;
   margin: 0.75rem 0 0;
   font-size: 0.875rem;
-}
-
-.scan-error {
   background: var(--danger-soft);
   color: var(--danger);
 }
 
-.scan-notice {
-  background: var(--brand-soft);
-  color: var(--ink);
-}
 
 .scan-report {
   border-top: 1px solid var(--line);
   padding-top: 1.55rem;
   margin-top: 1.2rem;
+}
+
+.report-coverage {
+  margin-top: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  font-size: 0.875rem;
+}
+
+.report-coverage[data-incomplete="true"] {
+  border-inline-start: 3px solid var(--brand);
+}
+
+.report-coverage p {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+
+.scan-preview {
+  margin-top: 1rem;
+  padding: clamp(1rem, 3vw, 1.6rem);
+  border: 1px dashed var(--field-edge);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+.scan-preview .findings li:last-child {
+  padding-bottom: 0;
 }
 
 .report-title {

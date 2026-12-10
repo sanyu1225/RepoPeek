@@ -4,6 +4,7 @@ import { ScanError, type ScanMessage } from "./scan-message";
 const configurationPaths = [
   "package.json",
   ".vscode/tasks.json",
+  ".vscode/settings.json",
   ".devcontainer/devcontainer.json",
   ".devcontainer.json",
 ] as const;
@@ -66,12 +67,13 @@ function repositoryTarget(input: string): { name: string; ref?: RepositoryRef } 
   return { name, ref: { kind: "commit", value } };
 }
 
-async function request(url: string): Promise<Response> {
+async function request(url: string, scanSignal?: AbortSignal): Promise<Response> {
   try {
+    const timeout = AbortSignal.timeout(requestTimeoutMs);
     return await fetch(url, {
       credentials: "omit",
       redirect: "error",
-      signal: AbortSignal.timeout(requestTimeoutMs),
+      signal: scanSignal ? AbortSignal.any([scanSignal, timeout]) : timeout,
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") {
@@ -198,9 +200,10 @@ async function resolveCommit(name: string, ref?: RepositoryRef): Promise<string>
   return sha;
 }
 
-async function readConfiguration(name: string, sha: string, path: string): Promise<RepositoryFile> {
+async function readConfiguration(name: string, sha: string, path: string, signal?: AbortSignal): Promise<RepositoryFile> {
   try {
-    const response = await request(`https://raw.githubusercontent.com/${name}/${sha}/${path}`);
+    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+    const response = await request(`https://raw.githubusercontent.com/${name}/${sha}/${encodedPath}`, signal);
 
     if (!response.ok) {
       cancelBody(response);
@@ -218,6 +221,11 @@ async function readConfiguration(name: string, sha: string, path: string): Promi
       reason: error instanceof ScanError ? error.localized : { key: "unreadableFile" },
     };
   }
+}
+
+export function launchSourceReader(name: string, sha: string) {
+  const signal = AbortSignal.timeout(requestTimeoutMs);
+  return (path: string) => readConfiguration(name, sha, path, signal);
 }
 
 export async function fetchRepository(input: string): Promise<Repository> {

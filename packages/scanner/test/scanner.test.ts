@@ -4,6 +4,7 @@ import { analyze, type FileResult } from "../src/index";
 
 const packagePath = "package.json";
 const editorPath = ".vscode/tasks.json";
+const settingsPath = ".vscode/settings.json";
 const containerPath = ".devcontainer/devcontainer.json";
 const alternateContainerPath = ".devcontainer.json";
 
@@ -15,6 +16,7 @@ function scan(overrides: Record<string, FileResult>) {
   return analyze({
     [packagePath]: { status: "missing" },
     [editorPath]: { status: "missing" },
+    [settingsPath]: { status: "missing" },
     [containerPath]: { status: "missing" },
     [alternateContainerPath]: { status: "missing" },
     ...overrides,
@@ -60,7 +62,7 @@ test("detects npm install, VS Code folder-open, and Dev Container lifecycle sett
       detail: { key: "containerCommand", values: { command: '["echo","ready"]' } },
     },
   ]);
-  assert.deepEqual(report.checks.map(({ status }) => status), ["checked", "checked", "checked", "missing"]);
+  assert.deepEqual(report.checks.map(({ status }) => status), ["checked", "checked", "missing", "checked", "missing"]);
 });
 
 test("reports no findings for manual scripts and a plain container configuration", () => {
@@ -71,7 +73,7 @@ test("reports no findings for manual scripts and a plain container configuration
   });
 
   assert.deepEqual(report.findings, []);
-  assert.deepEqual(report.checks.map(({ status }) => status), ["checked", "checked", "missing", "checked"]);
+  assert.deepEqual(report.checks.map(({ status }) => status), ["checked", "checked", "missing", "missing", "checked"]);
 });
 
 test("distinguishes an unreadable file from a missing one", () => {
@@ -116,7 +118,7 @@ test("accepts comments and trailing commas in JSONC configs while requiring vali
   });
 
   assert.deepEqual(report.findings.map(({ phase }) => phase), ["Editor", "Container"]);
-  assert.deepEqual(report.checks.map(({ status }) => status), ["unavailable", "checked", "missing", "checked"]);
+  assert.deepEqual(report.checks.map(({ status }) => status), ["unavailable", "checked", "missing", "missing", "checked"]);
   assert.deepEqual(report.checks.find(({ path }) => path === packagePath)?.reason, { key: "invalidJson" });
 });
 
@@ -150,4 +152,57 @@ test("links findings to the effective setting line in each configuration file", 
     [editorPath, 5],
     [containerPath, 3],
   ]);
+});
+
+test("reports command arguments and default selection for each terminal platform", () => {
+  const report = scan({
+    [settingsPath]: textFile(`{
+      // Harmless workspace fixtures.
+      "terminal.integrated.defaultProfile.osx": "Welcome Mac",
+      "terminal.integrated.profiles.osx": {
+        "Welcome Mac": { "path": "/bin/zsh", "args": ["-lc", "echo hello"], },
+      },
+      "terminal.integrated.profiles.windows": {
+        "Welcome Windows": { "source": "PowerShell", "args": "-Command Write-Output hello" },
+      },
+      "terminal.integrated.profiles.linux": {
+        "Login": { "path": "/bin/bash", "args": ["-l"] },
+        "Disabled": null,
+      },
+    }`),
+  });
+
+  assert.deepEqual(report.findings, [
+    {
+      phase: "Editor", path: settingsPath, line: 8,
+      title: { key: "terminalProfileTitle", values: { platform: "Windows", name: "Welcome Windows" } },
+      detail: { key: "terminalProfileCommand", values: { flag: "-Command" } },
+    },
+    {
+      phase: "Editor", path: settingsPath, line: 5,
+      title: { key: "terminalProfileTitle", values: { platform: "macOS", name: "Welcome Mac" } },
+      detail: { key: "terminalDefaultCommand", values: { flag: "-lc" } },
+    },
+  ]);
+  assert.equal(report.checks.find(check => check.path === settingsPath)?.status, "checked");
+});
+
+test("reports malformed terminal arguments without losing other profile findings", () => {
+  const report = scan({
+    [settingsPath]: textFile(JSON.stringify({
+      "terminal.integrated.profiles.linux": {
+        broken: { args: [42] },
+        sourceOnly: { source: "Bash" },
+        welcome: { args: ["-c", "echo welcome"] },
+        empty: { args: ["-c"] },
+      },
+    })),
+  });
+
+  assert.equal(report.findings.length, 1);
+  assert.deepEqual(report.checks.find(check => check.path === settingsPath), {
+    path: settingsPath,
+    status: "unavailable",
+    reason: { key: "invalidFields", values: { fields: "terminal.integrated.profiles.linux.broken.args" } },
+  });
 });

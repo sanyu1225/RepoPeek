@@ -7,10 +7,12 @@
     "heading": "Repository scanner",
     "intro": "See what a public GitHub repository is set to run before you clone.",
     "scope": "What we check",
-    "editor": "Folder-open tasks",
+    "editor": "Folder-open tasks and terminal profiles",
     "install": "Install lifecycle scripts",
     "container": "Lifecycle commands",
-    "note": "Scans read selected files in your browser without running repository code."
+    "note": "Scans read selected files in your browser without running repository code.",
+    "launch": "Node.js launch scripts",
+    "launchNote": "Follows direct Node.js scripts and common Vite and Next.js development entry points. Shell wrappers, external packages and runtime-selected files may be outside coverage."
   },
   "Access": {
     "title": "From link to scan",
@@ -24,16 +26,21 @@
   },
   "Navigation": { "language": "Language", "theme": "Color theme", "system": "System", "light": "Light", "dark": "Dark" },
   "Scanner": {
+    "preview": "Report preview",
     "new": "New scan", "public": "Public GitHub repo", "input": "Repository URL",
     "submit": "Scan repository", "scanning": "Scanning…",
     "hint": "Paste a GitHub repo, branch, or commit URL, or enter <code>owner/repo</code>.",
     "example": "Try an example", "exampleName": "Example repository", "fetching": "Fetching repository files.",
     "ready": "{count, plural, =0 {Report ready. No execution points found.} one {Report ready. # execution point found.} other {Report ready. # execution points found.}}",
     "report": "Scan report", "sample": "Sample report", "commit": "Commit",
-    "incomplete": "Some files could not be checked. See file coverage below.",
     "empty": "No execution points were found in the files checked.",
     "coverage": "File coverage", "checked": "Checked", "missing": "File absent", "unavailable": "Unavailable",
-    "Editor": "Editor", "Install": "Install", "Container": "Container"
+    "Editor": "Editor", "Install": "Install", "Container": "Container",
+    "Run": "Run",
+    "partialReport": "Inspection incomplete",
+    "partialEmpty": "No findings in the completed checks. Some checks are still incomplete.",
+    "coverageComplete": "Selected checks complete",
+    "coverageCounts": "{checked, number} checked. {missing, number} files absent. {unavailable, number} items unverified."
   },
   "ScanMessage": {
     "invalidRepository": "Enter a public GitHub repository URL or owner/repository.",
@@ -58,6 +65,19 @@
     "noFileResult": "No file result was supplied.",
     "invalidJson": "The file must contain a valid JSON object.",
     "invalidJsonc": "The file must contain a valid JSON object. Comments are allowed.",
-    "invalidFields": "Check incomplete. Invalid fields: {fields}."
+    "invalidFields": "Check incomplete. Invalid fields: {fields}.",
+    "launchLimit": "The launch trace reached its file, script, or depth limit.",
+    "launchUnsupported": "Could not follow this command or import statically.",
+    "launchParse": "The file is not supported JavaScript or could not be parsed.",
+    "launchDynamic": "This file contains an import or require whose target is computed at runtime.",
+    "launchMissing": "The referenced JavaScript file could not be found.",
+    "launchEvalTitle": "Network request and dynamic code evaluation",
+    "launchEval": "This file contains both fetch and dynamic code evaluation. Review how the two are used.",
+    "launchProcessTitle": "Network request and subprocess access",
+    "launchProcess": "This file contains both fetch and a child_process import. Review whether they are connected.",
+    "terminalProfileTitle": "{platform} terminal profile: {name}",
+    "terminalProfileCommand": "This profile passes {flag}, a command-execution option. It may run a command when this profile opens.",
+    "terminalDefaultCommand": "The workspace selects this profile as the default. Its {flag} option may run a command when a default terminal opens.",
+    "launchFrameworkCoverage": "Framework conventions were inspected. Custom entries, plugin behavior and generated routes are outside this trace."
   }
 }
