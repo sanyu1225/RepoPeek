@@ -1,0 +1,9 @@
+{
+  "name": "repopeek",
+  "compatibility_date": "2026-12-10",
+  "assets": {
+    "directory": "./apps/web/out",
+    "html_handling": "force-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}
