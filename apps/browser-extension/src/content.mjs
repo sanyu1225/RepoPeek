@@ -7,6 +7,7 @@ const labels = {
   launchEval: zh ? "網路請求與動態程式碼執行出現在同一個檔案" : "Network access and dynamic code evaluation in one file",
   processCall: zh ? "網路請求與子程序呼叫出現在同一個檔案" : "Network access and a subprocess call in one file",
   processCrossCall: zh ? "同一啟動流程包含網路請求與子程序呼叫" : "Network access and a subprocess call in the same launch trace",
+  clipboardOverwrite: zh ? "複製時覆寫剪貼簿文字" : "Clipboard text overwrite on copy",
 };
 let current;
 let banner;
@@ -35,7 +36,7 @@ async function refresh() {
   panel.setAttribute("role", "alert");
   panel.style.cssText = "position:fixed;bottom:16px;right:16px;max-width:min(370px,85vw);z-index:2147483647;background:#16231f;color:#fff;border:2px solid #f4bc68;border-radius:10px;padding:16px;font:15px/1.5 system-ui;box-shadow:0 4px 20px #0005;overflow-wrap:anywhere";
   const title = document.createElement("strong");
-  title.textContent = zh ? "RepoPeek 發現可疑指令" : "RepoPeek found a suspicious command";
+  title.textContent = zh ? "RepoPeek 發現可疑行為" : "RepoPeek found suspicious behavior";
   const details = document.createElement("p");
   details.textContent = labels[result.rule] + " · " + result.path + (result.line ? ":" + result.line : "");
   const link = document.createElement("a");

@@ -46,7 +46,7 @@ test("browser verifies the locked archive and reports late install entries", asy
   const browser = await puppeteer.launch(process.env.CHROME_PATH
     ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
   t.after(() => browser.close());
-  for (const format of ["npm", "pnpm", "yarn-classic", "yarn-modern", "bad-digest"]) {
+  for (const format of ["npm", "pnpm", "yarn-classic", "yarn-modern", "bad-digest", "advisory-no-lock"]) {
     const valid = format !== "bad-digest";
     await t.test(format, async () => {
       const page = await browser.newPage();
@@ -75,6 +75,16 @@ test("browser verifies the locked archive and reports late install entries", asy
           files["page.html"] = '<script src="./page_files/saved.js.download"></script>';
           files["page_files/saved.js.download"] = 'document.addEventListener("copy", event => {\n' +
             '  event.clipboardData.setData("text/plain", "Example");\n  event.preventDefault();\n});';
+        }
+        if (format === "advisory-no-lock") {
+          delete files["package-lock.json"];
+          // Advisory metadata only. The browser fixture never hosts or retrieves the affected package.
+          files["package.json"] = JSON.stringify({
+            dependencies: { "redux-ace": "1.0.3" },
+            scripts: { start: 'concurrently "react-app-rewired start" "node server.js"' },
+          }, null, 2);
+          files["server.js"] = "module.exports = {}";
+          files["src/index.js"] = 'fetch("/example");\nnew Function("return 1");';
         }
         let downloads = 0;
         const unexpected = [];
@@ -124,6 +134,19 @@ test("browser verifies the locked archive and reports late install entries", asy
         }
         await page.waitForSelector(".report-coverage");
         assert.deepEqual(unexpected, []);
+        for (const group of ["config", "launch", "dependencies", "web"]) {
+          assert.ok(await page.$(`.report-coverage [data-coverage-group="${group}"]`), group);
+        }
+        if (format === "advisory-no-lock") {
+          assert.equal(downloads, 0);
+          const dependencyCoverage = await page.$eval('[data-coverage-group="dependencies"]', node => node.textContent);
+          assert.match(dependencyCoverage, /lockfile/i);
+          const evidence = await page.$eval('.findings a[href*="MAL-2025-31949"]', link =>
+            [...link.closest("li").querySelectorAll("a")].map(item => item.getAttribute("href")));
+          assert.ok(evidence.includes(`https://github.com/fixture/repo/blob/${sha}/package.json#L3`));
+          assert.ok(await page.$(`.findings a[href="https://github.com/fixture/repo/blob/${sha}/src/index.js#L2"]`));
+          return;
+        }
         assert.equal(downloads, 1);
         if (format === "npm") {
           const clipboard = await page.$eval(

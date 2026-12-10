@@ -84,6 +84,53 @@ test("traces next dev into a TypeScript config and a conventional src/app page",
   assert.ok(result.checks.some(check => check.reason?.key === "launchFrameworkCoverage"));
 });
 
+test("traces rewired React and Node entries launched in parallel by npm start", async () => {
+  const { paths, report } = launch({ start: 'concurrently "react-app-rewired start" "node auth/server.js"' }, {
+    "config-overrides.js": 'require("./config/review.js");',
+    "config/review.js": 'fetch("/sample");\nnew Function("return 1");',
+    "src/index.tsx": 'import "./view.jsx";\nexport default function App() { return <p>Example</p>; }',
+    "src/view.jsx": 'fetch("/sample");\nnew Function("return 2");',
+    "src/setupProxy.js": 'module.exports = () => {};',
+    "auth/server.js": 'console.log("ready");',
+  });
+  const result = await report;
+
+  assert.deepEqual(result.findings.map(({ chain, line }) => ({ chain, line })), [
+    { chain: ["npm run start", "config-overrides.js", "config/review.js"], line: 2 },
+    { chain: ["npm run start", "src/index.tsx", "src/view.jsx"], line: 2 },
+  ]);
+  assert.ok(paths.includes("auth/server.js"));
+  assert.ok(result.checks.some(check => check.path === "src/setupProxy.js" && check.status === "checked"));
+  assert.ok(result.checks.some(check => check.path === "npm run start" && check.reason?.key === "launchFrameworkCoverage"));
+});
+
+test("follows a literal env-cmd CRA build and respects entry extension precedence", async () => {
+  const { paths, report } = launch({ start: "MODE=demo env-cmd -e production-home react-scripts build" }, {
+    "src/index.web.js": 'fetch("/sample");\nnew Function("return 1");',
+    "src/index.js": 'throw new Error("lower priority fixture");',
+  });
+  const result = await report;
+
+  assert.deepEqual(paths, ["src/index.web.mjs", "src/index.mjs", "src/index.web.js"]);
+  assert.deepEqual(result.findings[0]?.chain, ["npm run start", "src/index.web.js"]);
+});
+
+test("checks a local rewired override and leaves unsupported wrapper arguments unverified", async () => {
+  const { paths, report } = launch({
+    start: "react-app-rewired build --config-overrides ./config/review.cjs",
+    dev: "env-cmd --use-shell react-app-rewired start",
+  }, {
+    "config/review.cjs": 'console.log("options");',
+    "src/index.js": 'console.log("app");',
+  });
+  const result = await report;
+
+  assert.ok(paths.includes("config/review.cjs"));
+  assert.ok(!paths.includes("config-overrides.js"));
+  assert.ok(!paths.includes("src/setupProxy.js"));
+  assert.ok(result.checks.some(check => check.path === "npm run dev" && check.reason?.key === "launchUnsupported"));
+});
+
 test("traces install hooks through npm aliases and keeps their findings distinct from startup", async () => {
   const { paths, report } = launch({
     postinstall: "npm run setup",
@@ -164,6 +211,39 @@ test("recognizes HTTP(S) calls via ESM and CommonJS aliases at the call line", (
       ]) assert.equal(inspectSource(declaration + "\n" + call, "sample.js")?.network, 2);
     }
   }
+});
+
+test("recognizes calls to imported Axios and its request methods", () => {
+  for (const [declaration, call] of [
+    ['import client from "axios";', 'client.post("/example")'],
+    ['import * as client from "axios";', 'client["patch"]("/example")'],
+    ['import { post as send } from "axios";', 'send("/example")'],
+    ['const client = require("axios");', 'client.post("/example")'],
+    ['const { post: send } = require("axios");', 'send("/example")'],
+    ['const send = require("axios").post;', 'send("/example")'],
+    ['import client from "axios";', 'client({ url: "/example" })'],
+    ["", 'require("axios").request({ url: "/example" })'],
+  ]) assert.equal(inspectSource(declaration + "\n" + call, "sample.js")?.network, 2);
+
+  for (const text of [
+    'const axios = { post() {} }; axios.post("/example");',
+    'import client from "axios"; function demo(client) { client.post("/example"); }',
+    'import client from "axios"; client.create(); client.isAxiosError(error);',
+    'import client from "./axios"; client.post("/example");',
+  ]) assert.equal(inspectSource(text, "sample.js")?.network, undefined);
+});
+
+test("reports Axios and dynamic evaluation through a background prepare script", async () => {
+  const { report } = launch({ prepare: "start /b node server || nohup node server &" }, {
+    "server.js": 'require("./socket");',
+    "socket/index.js": 'require("../controllers/check");',
+    "controllers/check.js": 'const client = require("axios");\nclient.post("/example", { demo: true });\nnew Function("return 1");',
+  });
+  const { findings, checks } = await report;
+  assert.deepEqual(findings.filter(finding => finding.phase === "Install").map(({ path, line, detail }) => ({ path, line, rule: detail.key })), [
+    { path: "controllers/check.js", line: 3, rule: "launchEval" },
+  ]);
+  assert.ok(checks.some(check => check.path === "npm run prepare" && check.reason?.key === "launchShellPartial"));
 });
 
 test("ignores unrelated, unused, type-only and shadowed HTTP names", () => {

@@ -6,26 +6,40 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { readNpmPackage } from "@/lib/npm"
 import { evidenceUrl, type Host, fetchRepository, launchSourceReader, readWebSources } from "@/lib/github"
-import { analyze, exampleFiles } from "@repopeek/scanner"
+import { analyze, exampleFiles, type ScanReport } from "@repopeek/scanner"
+import type { WebProgress } from "@repopeek/scanner/web"
 import { ScanError, type ScanMessage } from "@/lib/scan-message"
+
+const coverageOrder = ["config", "launch", "dependencies", "web"] as const
+type CheckGroup = typeof coverageOrder[number]
+type Checks = ScanReport<ScanMessage>["checks"]
 
 type Report = {
   host?: Host
   name: string
   sha?: string
-  result: ReturnType<typeof analyze>
+  findings: ScanReport["findings"]
+  checkGroups: Partial<Record<CheckGroup, Checks>>
 }
 
-const sampleResult = analyze(exampleFiles)
+const sampleResult = analyze<ScanMessage>(exampleFiles)
+const sampleReport = { findings: sampleResult.findings, checkGroups: { config: sampleResult.checks } }
 
-function ScannerReport({ host = "github.com", name, sha, result, preview = false }: Report & { preview?: boolean }) {
+function ScannerReport({ host = "github.com", name, sha, findings, checkGroups, preview = false }: Report & { preview?: boolean }) {
   const t = useTranslations("Scanner")
   const message = useTranslations("ScanMessage")
   const repoUrl = sha ? evidenceUrl(host, name, sha) : undefined
-  const coverage = { checked: 0, missing: 0, unavailable: 0 }
-  for (const check of result.checks) coverage[check.status]++
-  const incomplete = coverage.unavailable > 0
-  const findings = preview ? result.findings.slice(0, 2) : result.findings
+  const coverage = coverageOrder.flatMap(group => {
+    const checks = checkGroups[group]
+    if (!checks) return []
+    const counts = { checked: 0, missing: 0, unavailable: 0 }
+    for (const check of checks) counts[check.status]++
+    const issue = checks.find(check => check.status === "unavailable" && check.reason)?.reason
+    const missingManifest = checks.length === 1 && checks[0].path === "package.json" && checks[0].status === "missing"
+    return [{ group, checks, counts, issue, missingManifest }]
+  })
+  const incomplete = coverage.some(({ counts }) => counts.unavailable > 0)
+  const visibleFindings = preview ? findings.slice(0, 2) : findings
 
   return (
     <section className={preview ? "scan-report scan-preview" : "scan-report"} aria-label={t(preview ? "preview" : "report")}>
@@ -43,13 +57,20 @@ function ScannerReport({ host = "github.com", name, sha, result, preview = false
             {t(incomplete ? findings.length ? "partialReport" : "partialEmpty" :
               findings.length ? "coverageComplete" : "empty")}
           </strong>
-          <p>{t("coverageCounts", coverage)}</p>
+          {coverage.map(({ group, checks, counts, issue, missingManifest }) => (
+            <p key={group} data-coverage-group={group}>
+              <strong>{t(`coverageGroups.${group}`)}</strong>{" · "}
+              {missingManifest ? t("coverageManifestMissing") : checks.length ? t("coverageCounts", counts) :
+                t(group === "launch" ? "noLaunchChecks" : "noDependencyChecks")}
+              {issue && <>{" "}{message(issue.key, issue.values)}</>}
+            </p>
+          ))}
         </div>
       )}
 
-      {findings.length ? (
+      {visibleFindings.length ? (
         <ul className="findings">
-          {findings.map(({ phase, title, path, detail, line, chain, dependency }, index) => {
+          {visibleFindings.map(({ phase, title, path, detail, line, chain, dependency, advisory }, index) => {
             const source = line ? `${path}:${line}` : path
             const dependencyLabel = dependency && `${dependency.name}@${dependency.version}`
             const href = dependency
@@ -65,6 +86,7 @@ function ScannerReport({ host = "github.com", name, sha, result, preview = false
                   {dependencyLabel
                     ? <p><a href={href}>{dependencyLabel}</a> <code>{source}</code></p>
                     : href ? <a href={href}><code>{source}</code></a> : <code>{source}</code>}
+                  {advisory && <p><a href={advisory.url}>{advisory.id}</a></p>}
                 </div>
               </li>
             )
@@ -74,14 +96,19 @@ function ScannerReport({ host = "github.com", name, sha, result, preview = false
 
       {!preview && <details className="file-coverage" open={incomplete ? true : undefined}>
         <summary>{t("coverage")}</summary>
-        <ul>
-          {result.checks.map(({ path, status, reason }) => (
-            <li key={`${path}-${status}-${reason?.key ?? ""}`}>
-              <code>{path}</code>
-              <span>{t(status)}{reason ? ` · ${message(reason.key, reason.values)}` : ""}</span>
-            </li>
-          ))}
-        </ul>
+        {coverage.filter(({ checks }) => checks.length > 0).map(({ group, checks }) => (
+          <div key={group}>
+            <h3 className="mt-3 font-semibold">{t(`coverageGroups.${group}`)}</h3>
+            <ul>
+              {checks.map(({ path, status, reason }) => (
+                <li key={JSON.stringify([path, status, reason])}>
+                  <code>{path}</code>
+                  <span>{t(status)}{reason ? ` · ${message(reason.key, reason.values)}` : ""}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </details>}
     </section>
   )
@@ -94,6 +121,7 @@ export function Scanner() {
   const [report, setReport] = useState<Report | null>(null)
   const [error, setError] = useState<ScanMessage | null>(null)
   const [scanning, setScanning] = useState(false)
+  const [webProgress, setWebProgress] = useState<WebProgress | null>(null)
 
   const started = useRef(false)
   const focusEvidence = useRef("")
@@ -124,27 +152,35 @@ export function Scanner() {
 
     setError(null)
     setReport(null)
+    setWebProgress(null)
     setScanning(true)
 
     try {
       const { host, name, sha, files } = await fetchRepository(input)
-      const result = analyze(files)
+      const config = analyze(files)
       const [{ analyzeLaunch }, { analyzeDependencies }, { analyzeWeb }] = await Promise.all([
         import("@repopeek/scanner/launch"),
         import("@repopeek/scanner/dependencies"),
         import("@repopeek/scanner/web"),
       ])
       const manifest = files["package.json"]
-      const reports = await Promise.all([
+      const [launch, dependencies, web] = await Promise.all([
         analyzeLaunch(manifest, launchSourceReader(name, sha, host)),
         analyzeDependencies(manifest, launchSourceReader(name, sha, host), readNpmPackage),
-        readWebSources({ host, name, sha }).then(analyzeWeb<ScanMessage>),
+        readWebSources({ host, name, sha }).then(sources => analyzeWeb<ScanMessage>(sources, setWebProgress)),
       ])
-      for (const report of reports) {
-        result.findings.push(...report.findings)
-        result.checks.push(...report.checks)
-      }
-      setReport({ host, name, sha, result })
+      const manifestIssue = config.checks.find(check => check.path === "package.json" && check.status !== "checked")
+      const manifestChecks = manifestIssue ? [manifestIssue] : []
+      setReport({
+        host, name, sha,
+        findings: [...config.findings, ...launch.findings, ...dependencies.findings, ...web.findings],
+        checkGroups: {
+          config: config.checks,
+          launch: launch.checks.length ? launch.checks : manifestChecks,
+          dependencies: dependencies.checks.length ? dependencies.checks : manifestChecks,
+          web: web.checks,
+        },
+      })
     } catch (cause) {
       setError(cause instanceof ScanError ? cause.localized : { key: "scanFailed" })
     } finally {
@@ -156,7 +192,7 @@ export function Scanner() {
     setError(null)
     setReport({
       name: t("exampleName"),
-      result: sampleResult,
+      ...sampleReport,
     })
   }
 
@@ -198,16 +234,16 @@ export function Scanner() {
             </div>
           </form>
           {error && <p id="scan-error" role="alert" className="scan-error">{message(error.key, error.values)}</p>}
-          <p className="screen-reader" role="status" aria-live="polite">
-            {scanning ? t("fetching")
-              : report ? t("ready", { count: report.result.findings.length })
+          <p className={scanning && webProgress ? "scan-progress" : "screen-reader"} role="status" aria-live="polite">
+            {scanning ? webProgress ? t("webProgress", webProgress) : t("fetching")
+              : report ? t("ready", { count: report.findings.length })
               : ""}
           </p>
           {report && <ScannerReport {...report} />}
         </div>
       </div>
       {!report && !scanning && !error && (
-        <ScannerReport name={t("exampleName")} result={sampleResult} preview />
+        <ScannerReport name={t("exampleName")} {...sampleReport} preview />
       )}
     </div>
   )

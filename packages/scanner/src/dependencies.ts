@@ -1,3 +1,6 @@
+import { parseTree, type Node } from "jsonc-parser";
+import { satisfies, validRange } from "semver";
+import { npmAdvisories } from "./advisories";
 import { lockfiles, object, parseLock, type LockPath } from "./lockfiles";
 import { inspectSource } from "./launch";
 import type { FileResult, ScanMessage, ScanReport } from "./index";
@@ -6,6 +9,95 @@ export type LockedPackage = { name: string; version: string; integrity: string |
 export type PackageFiles = { files: { path: string; text: string }[]; partial: boolean; trace?: ScanReport<{ key: "dependencyPartial" }> };
 const packageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const packageVersion = /^\d+\.\d+\.\d+(?:-[a-z\d.-]+)?(?:\+[a-z\d.-]+)?$/i;
+const directFields = ["dependencies", "optionalDependencies", "devDependencies"];
+const declaredFields = [...directFields, "peerDependencies"];
+
+type LockEntry = NonNullable<ReturnType<typeof parseLock>>[number];
+
+function lineNumber(text: string, node: Node | undefined) {
+  return node ? text.slice(0, node.parent?.offset ?? node.offset).split(/\r\n|\n|\r/).length : undefined;
+}
+
+function objectTree(text: string) {
+  try { return parseTree(text.replace(/^\uFEFF/, " ")); }
+  catch { return undefined; }
+}
+
+function propertyAt(root: Node | undefined, keys: string[]) {
+  let node = root;
+  for (const key of keys) {
+    if (node?.type !== "object") return undefined;
+    let property: Node | undefined;
+    for (const child of node.children ?? []) {
+      // Follow the same duplicate-key resolution as JSON.parse.
+      if (child.children?.[0]?.value === key) property = child;
+    }
+    node = property?.children?.[1];
+  }
+  return node;
+}
+
+function checkAdvisories<Reason extends ScanMessage>(
+  report: ScanReport<Reason>,
+  config: Record<string, unknown>,
+  manifestText: string,
+  packages: LockEntry[],
+  lockPath: LockPath,
+  lockText?: string,
+) {
+  const manifestTree = objectTree(manifestText);
+  const lockTree = lockPath === lockfiles.npm && lockText ? objectTree(lockText) : undefined;
+  const topLevel = new Map(packages.filter(entry => entry.packageKey && entry.top).map(entry => [entry.name, entry]));
+  const unresolvedNames: string[] = [];
+  for (const advisory of npmAdvisories) {
+    const { name, version, id, url } = advisory;
+    const title = { key: "dependencyAdvisoryTitle" as const, values: { name, version } };
+    const locked = packages.find(({ name: entryName, metadata }) => {
+      const data = object(metadata);
+      return data?.link !== true && (data?.name ?? entryName) === name && data?.version === version;
+    });
+    if (locked) {
+      const node = locked.packageKey ? propertyAt(lockTree, ["packages", locked.packageKey, "version"]) : undefined;
+      const line = lockText ? lineNumber(lockText, node) : undefined;
+      report.findings.push({ phase: "Dependency", path: lockPath, line, title, advisory: { id, url },
+        detail: { key: "dependencyAdvisoryLocked" } });
+      continue;
+    }
+
+    let match: { line?: number; requirement: string; exact: boolean } | undefined;
+    let unresolved = false;
+    for (const field of declaredFields) {
+      for (const [declaredName, requirement] of Object.entries(object(config[field]) ?? {})) {
+        // npm aliases declare the actual package name after the npm: prefix.
+        const alias = typeof requirement === "string" && /^npm:((?:@[^/]+\/)?[^@]+)(?:@(.*))?$/.exec(requirement);
+        if ((alias ? alias[1] : declaredName) !== name) continue;
+        const specifier = alias ? alias[2] : requirement;
+        const range = typeof specifier === "string" && specifier.length <= 256 ? validRange(specifier) : null;
+        if (range === null) {
+          unresolved = true;
+          continue;
+        }
+        if (!satisfies(version, range) || match?.exact) continue;
+        const lockedRequirement = propertyAt(lockTree, ["packages", "", field, declaredName]);
+        const direct = object(topLevel.get(declaredName)?.metadata);
+        if (lockedRequirement?.type === "string" && lockedRequirement.value === requirement &&
+            direct?.link !== true && (direct?.name ?? declaredName) === name &&
+            typeof direct?.version === "string" && satisfies(direct.version, range) && direct.version !== version) continue;
+        const node = propertyAt(manifestTree, [field, declaredName]);
+        match = { line: lineNumber(manifestText, node), requirement: String(requirement), exact: range === version };
+      }
+    }
+    if (match) {
+      const { line, exact, requirement } = match;
+      report.findings.push({ phase: "Dependency", path: "package.json", line, title, advisory: { id, url },
+        detail: exact ? { key: "dependencyAdvisoryExact" } : { key: "dependencyAdvisoryRange", values: { range: requirement } } });
+    } else if (unresolved) {
+      unresolvedNames.push(name);
+    }
+  }
+  if (unresolvedNames.length) report.checks.push({ path: "package.json", status: "unavailable",
+    reason: { key: "dependencyAdvisoryUnresolved", values: { name: unresolvedNames.join(", ") } } });
+}
 
 function parse(text: string) {
   try { return object(JSON.parse(text.replace(/^\uFEFF/, ""))); }
@@ -19,10 +111,14 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
 ): Promise<ScanReport<Reason>> {
   const report: ScanReport<Reason> = { findings: [], checks: [] };
   const config = manifest?.status === "read" ? parse(manifest.text) : undefined;
-  const direct = new Set(["dependencies", "optionalDependencies", "devDependencies"].flatMap(
+  if (manifest?.status !== "read" || !config) return report;
+  const direct = new Set(directFields.flatMap(
     field => Object.keys(object(config?.[field]) ?? {}),
   ));
-  if (!direct.size) return report;
+  if (!direct.size) {
+    checkAdvisories(report, config, manifest.text, [], lockfiles.npm);
+    return report;
+  }
 
   const manager = String(config?.packageManager ?? "").split("@")[0];
   const paths = manager === "pnpm" || manager === "yarn" || manager === "npm"
@@ -35,6 +131,7 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
     lock = await readLock(path);
   }
   const packages = lock.status === "read" ? parseLock(path, lock.text) : undefined;
+  checkAdvisories(report, config, manifest.text, packages ?? [], path, lock.status === "read" ? lock.text : undefined);
   if (!packages) {
     report.checks.push({
       path: lock.status === "missing" ? paths.join(" / ") : path, status: "unavailable",
@@ -71,8 +168,14 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
   if ([...direct].some(name => !lockedDirect.has(name))) incomplete = true;
   const ordered = [...candidates.values()].sort((a, b) => b.priority - a.priority);
   // A small, explicit cap keeps a browser scan from downloading an entire dependency tree.
-  const selected = ordered.slice(0, 4);
-  if (incomplete || ordered.length > selected.length || !selected.length) {
+  const available = ordered.filter(({ dependency }) => {
+    if (!npmAdvisories.some(advisory => advisory.name === dependency.name && advisory.version === dependency.version)) return true;
+    report.checks.push({ path: `${dependency.name}@${dependency.version}`, status: "unavailable",
+      reason: { key: "dependencyAdvisoryArchiveSkipped" } });
+    return false;
+  });
+  const selected = available.slice(0, 4);
+  if (incomplete || available.length > selected.length || !selected.length) {
     report.checks.push({ path, status: "unavailable", reason: { key: "dependencyCoverage" } });
   } else {
     report.checks.push({ path, status: "checked" });

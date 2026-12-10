@@ -2,7 +2,7 @@ import { parseDocument } from "yaml";
 
 export const lockfiles = { npm: "package-lock.json", pnpm: "pnpm-lock.yaml", yarn: "yarn.lock" } as const;
 export type LockPath = typeof lockfiles[keyof typeof lockfiles];
-type Entry = { name: string; metadata: unknown; top: boolean; registryHash?: boolean };
+type Entry = { name: string; metadata: unknown; top: boolean; registryHash?: boolean; packageKey?: string };
 
 export function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -33,7 +33,7 @@ export function parseLock(path: LockPath, text: string): Entry[] | undefined {
       if (!packages) return;
       return Object.entries(packages).filter(([key]) => key.startsWith("node_modules/")).map(([key, metadata]) => {
         const name = key.slice(key.lastIndexOf("node_modules/") + 13);
-        return { name, metadata, top: key === "node_modules/" + name };
+        return { name, metadata, top: key === "node_modules/" + name, packageKey: key };
       });
     }
     if (path === lockfiles.yarn && /^# yarn lockfile v1\s*$/m.test(text)) return classic(text);

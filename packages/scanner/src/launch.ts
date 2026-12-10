@@ -13,6 +13,7 @@ const maxSources = 18;
 const maxDepth = 6;
 const maxScripts = 24;
 const maxImports = 24;
+const craEntryExtensions = ["web.mjs", "mjs", "web.js", "js", "web.ts", "ts", "web.tsx", "tsx", "json", "web.jsx", "jsx"];
 
 type ScriptPhase = "Install" | "Run";
 type Evidence = { path: string; line: number; chain: string[] };
@@ -38,9 +39,10 @@ function stringLiteral(value: unknown) {
 }
 
 type ProcessApi = "spawn" | "exec";
-type ModuleKind = "http" | "child_process";
+type ModuleKind = "http" | "child_process" | "axios";
 type Binding = ModuleKind | ProcessApi | "method" | "local";
 type Scope = { parent?: Scope; bindings: Map<string, Binding>; functionScope?: boolean };
+const axiosMethods = new Set(["request", "get", "delete", "head", "options", "post", "put", "patch", "postForm", "putForm", "patchForm"]);
 
 function lookup(scope: Scope | undefined, name: unknown): Binding | undefined {
   if (typeof name !== "string") return;
@@ -61,20 +63,22 @@ function bind(scope: Scope, pattern: unknown, kind: Binding = "local") {
     for (const prop of pattern.properties) if (isNode(prop)) bind(scope, prop.value ?? prop.argument);
 }
 
-function builtinModule(value: unknown): ModuleKind | undefined {
+function knownModule(value: unknown): ModuleKind | undefined {
   if (typeof value !== "string") return;
   if (/^(?:node:)?https?$/.test(value)) return "http";
   if (/^(?:node:)?child_process$/.test(value)) return "child_process";
+  if (value === "axios") return "axios";
 }
 
 function requiredModule(node: unknown, scope: Scope) {
   if (isNode(node) && node.type === "CallExpression" && identifier(node.callee, "require") &&
-      !lookup(scope, "require") && Array.isArray(node.arguments)) return builtinModule(stringLiteral(node.arguments[0]));
+      !lookup(scope, "require") && Array.isArray(node.arguments)) return knownModule(stringLiteral(node.arguments[0]));
 }
 
 function memberBinding(module: Binding | undefined, node: unknown, computed: unknown): Binding | undefined {
   const name = !computed && isNode(node) ? node.name ?? stringLiteral(node) : stringLiteral(node);
   if (module === "http" && (name === "get" || name === "request")) return "method";
+  if (module === "axios" && typeof name === "string" && axiosMethods.has(name)) return "method";
   if (module === "child_process" && (name === "spawn" || name === "exec")) return name;
 }
 
@@ -83,6 +87,11 @@ function resolveMember(node: unknown, scope: Scope) {
   const module = isNode(node.object) && node.object.type === "Identifier" ?
     lookup(scope, node.object.name) : requiredModule(node.object, scope);
   return memberBinding(module, node.property, node.computed);
+}
+
+function resolveCallee(callee: unknown, scope: Scope) {
+  if (isNode(callee) && callee.type === "Identifier") return lookup(scope, callee.name);
+  return requiredModule(callee, scope) ?? resolveMember(callee, scope);
 }
 
 export function inspectSource(text: string, path: string) {
@@ -135,9 +144,9 @@ export function inspectSource(text: string, path: string) {
     }
     if (node.type === "ImportDeclaration" && Array.isArray(node.specifiers)) {
       for (const spec of node.specifiers) if (isNode(spec)) {
-        const builtin = node.importKind !== "type" && spec.importKind !== "type" ? builtinModule(stringLiteral(node.source)) : undefined;
+        const module = node.importKind !== "type" && spec.importKind !== "type" ? knownModule(stringLiteral(node.source)) : undefined;
         const namespace = spec.type !== "ImportSpecifier" || identifier(spec.imported, "default");
-        bind(scope, spec.local, namespace ? builtin : memberBinding(builtin, spec.imported, false));
+        bind(scope, spec.local, namespace ? module : memberBinding(module, spec.imported, false));
       }
     }
     const call = node.type === "CallExpression";
@@ -149,7 +158,7 @@ export function inspectSource(text: string, path: string) {
       if (specifier?.startsWith(".") && node.importKind !== "type" && node.exportKind !== "type") {
         imports.push({ specifier, commonJS });
       }
-      if (!commonJS && node.importKind !== "type" && node.exportKind !== "type" && builtinModule(specifier) === "child_process") {
+      if (!commonJS && node.importKind !== "type" && node.exportKind !== "type" && knownModule(specifier) === "child_process") {
         subprocess = Math.min(subprocess ?? Infinity, node.loc?.start.line ?? Infinity);
       }
       if (specifier === undefined && (commonJS || node.type === "ImportExpression")) dynamic = true;
@@ -184,8 +193,8 @@ export function inspectSource(text: string, path: string) {
     const callee = node.callee;
     const line = node.loc?.start.line ?? Infinity;
     if (requiredModule(node, scope) === "child_process") subprocess = Math.min(subprocess ?? Infinity, line);
-    const binding = isNode(callee) && callee.type === "Identifier" ? lookup(scope, callee.name) : resolveMember(callee, scope);
-    if (binding === "method") network = Math.min(network ?? Infinity, line);
+    const binding = resolveCallee(callee, scope);
+    if (binding === "method" || binding === "axios") network = Math.min(network ?? Infinity, line);
     if (binding === "spawn" || binding === "exec") processCalls.set(binding, Math.min(processCalls.get(binding) ?? Infinity, line));
   }
   return { imports, dynamic, network, evaluation, subprocess, processCalls };
@@ -239,7 +248,7 @@ export function shellCommands(script: string) {
       continue;
     }
     if (quote) continue;
-    if ("$`(){}<>#".includes(char) || (char === "&" && script[index + 1] !== "&")) {
+    if ("$`(){}<>#".includes(char) || (char === "&" && script[index + 1] !== "&" && script.slice(index + 1).trim())) {
       return { commands: [], partial: true };
     }
     if (char === ";" || char === "\n" || char === "|" || char === "&") {
@@ -263,11 +272,13 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
   if (manifest?.status !== "read") return report;
 
   let scripts: Record<string, unknown>;
+  let craConfigOverride: unknown;
   try {
     const config = JSON.parse(manifest.text.replace(/^\uFEFF/, ""));
     if (!config || typeof config !== "object" || Array.isArray(config)) return report;
     if (config.scripts !== undefined && (!config.scripts || typeof config.scripts !== "object" || Array.isArray(config.scripts))) return report;
     scripts = config.scripts ?? {};
+    craConfigOverride = config["config-overrides-path"];
   } catch {
     return report;
   }
@@ -300,14 +311,15 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
     return file;
   }
 
-  async function visit(path: string, { phase, chain, signals }: Trace, depth: number, commonJS: boolean, optional = false, bundled = false): Promise<void> {
+  async function visit(path: string, { phase, chain, signals }: Trace, depth: number, commonJS: boolean, optional = false, bundled = false, entryExtensions?: string[]): Promise<void> {
     if (depth > maxDepth) {
       incomplete(path, { key: "launchLimit" });
       return;
     }
     if (chain.includes(path)) return;
 
-    const candidates = sourceSuffix.test(path) ? [path] :
+    const candidates = entryExtensions ? entryExtensions.map(extension => `${path}.${extension}`) :
+      sourceSuffix.test(path) ? [path] :
       !/(?:\.[a-z0-9]+)$/i.test(path) && (commonJS || bundled)
         ? bundled
           ? [`${path}.js`, `${path}.ts`, `${path}.tsx`, `${path}.jsx`, `${path}/index.js`, `${path}/index.ts`]
@@ -325,6 +337,10 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
       if (file.status === "missing") continue;
       if (file.status === "unavailable") {
         incomplete(candidate, file.reason);
+        return;
+      }
+      if (!sourceSuffix.test(candidate)) {
+        incomplete(candidate, { key: "launchUnsupported" });
         return;
       }
       const evidenceChain = [...chain, candidate];
@@ -372,6 +388,23 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
       return;
     }
     if (!optional) incomplete(path, { key: "launchMissing" });
+  }
+
+  async function scanCra(trace: Trace, root: string, rewired: boolean, start: boolean, override: string | undefined) {
+    const label = trace.chain[trace.chain.length - 1];
+    incomplete(label, { key: "launchFrameworkCoverage" });
+    if (rewired) {
+      const customConfig = override ?? (root ? undefined : craConfigOverride);
+      if (customConfig === undefined) {
+        await visit(root + "config-overrides", trace, 0, true, true);
+      } else {
+        const config = typeof customConfig === "string" && localPath(customConfig, root + "_");
+        if (config) await visit(config, trace, 0, true);
+        else incomplete(label, { key: "launchUnsupported" });
+      }
+    }
+    if (start) await visit(root + "src/setupProxy.js", trace, 0, true, true);
+    await visit(root + "src/index", trace, 0, false, false, true, craEntryExtensions);
   }
 
   async function scanFramework(framework: "vite" | "next", trace: Trace, root = "", explicitConfig?: string) {
@@ -485,7 +518,11 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
       incomplete(label, { key: "launchUnsupported" });
       return;
     }
-    const trace = { phase, chain: [...chain, label], signals };
+    await runCommands(script, { phase, chain: [...chain, label], signals }, directory, true);
+  }
+
+  async function runCommands(script: string, trace: Trace, directory: string, allowConcurrent: boolean) {
+    const label = trace.chain[trace.chain.length - 1];
     const { commands, partial } = shellCommands(script);
     if (partial) incomplete(label, { key: "launchShellPartial" });
     let cwd = directory;
@@ -503,12 +540,24 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
         await run(alias[1], trace, cwd);
         continue;
       }
+      // Concurrent operands start in the same directory and have independent shell state.
+      if (allowConcurrent && /^concurrently(?:\s+(?:"[^"\\]*"|'[^'\\]*'))+$/.test(command)) {
+        for (const match of command.matchAll(/"([^"]*)"|'([^']*)'/g)) {
+          await runCommands(match[1] ?? match[2], trace, cwd, false);
+        }
+        continue;
+      }
       const shell = /^(?:\/bin\/)?(?:ba)?sh\s+(?:"([^"]+)"|'([^']+)'|([\w./-]+))(?:\s+[\w./-]+)*$/.exec(command);
       if (shell) {
         const entry = shell[1] ?? shell[2] ?? shell[3];
         const target = !entry.startsWith("-") && resolve(entry);
         if (target) await visitShell(target, trace, cwd);
         else incomplete(label, { key: "launchUnsupported" });
+        continue;
+      }
+      const cra = /^(?:[A-Za-z_]\w*=[\w.,/-]+\s+)*(?:env-cmd\s+(?:(?:-e|--environments|-f|--file)\s+[.\w,/-]+\s+)?(?:--\s+)?)?(react-scripts|react-app-rewired)\s+(start|build)(?:\s+--config-overrides\s+([.\w/-]+))?$/.exec(command);
+      if (cra && (cra[1] === "react-app-rewired" || !cra[3])) {
+        await scanCra(trace, cwd, cra[1] === "react-app-rewired", cra[2] === "start", cra[3]);
         continue;
       }
       const vite = /^vite(?:\s+(?:dev|serve))?(?:\s+([\w./-]+))?(?:\s+(?:--config|-c)(?:=|\s+)([\w./-]+))?$/.exec(command);
@@ -524,7 +573,7 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
         await scanFramework(vite ? "vite" : "next", trace, rootPath ? rootPath + "/" : cwd, config);
         continue;
       }
-      const entry = /^node\s+(?:"([^"]+)"|'([^']+)'|([\w./-]+))(?:\s+[\w./-]+)*$/.exec(command);
+      const entry = /^(?:nohup\s+)?node\s+(?:"([^"]+)"|'([^']+)'|([\w./-]+))(?:\s+[\w./-]+)*$/.exec(command);
       const specifier = entry && (entry[1] ?? entry[2] ?? entry[3]);
       const target = specifier && !specifier.startsWith("-") && resolve(specifier);
       if (target) await visit(target, trace, 0, true);

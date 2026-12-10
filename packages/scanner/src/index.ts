@@ -19,7 +19,9 @@ type RuleMessage = ScanMessage<
   "processCallTitle" | "processCall" | "processCrossCall" | "processCrossImport" |
   "shellPipeTitle" | "shellPipe" | "launchShellPartial" | "launchCrossTitle" | "launchCross" |
   "registryIntegrity" | "dependencyLock" | "dependencyCoverage" | "dependencyArchive" | "dependencyPartial" |
-  "clipboardTitle" | "clipboardOverwrite" | "webLimit" | "webScriptUnsupported" | "webScriptParse" | "webTreeTruncated"
+  "dependencyAdvisoryTitle" | "dependencyAdvisoryExact" | "dependencyAdvisoryRange" | "dependencyAdvisoryLocked" | "dependencyAdvisoryUnresolved" |
+  "dependencyAdvisoryArchiveSkipped" |
+  "clipboardTitle" | "clipboardOverwrite" | "webScriptUnsupported" | "webScriptParse" | "webTreeTruncated"
 >;
 
 type Finding = {
@@ -29,6 +31,7 @@ type Finding = {
   line?: number;
   chain?: string[];
   dependency?: { name: string; version: string };
+  advisory?: { id: string; url: string };
   detail: RuleMessage;
 };
 
@@ -397,7 +400,7 @@ export function analyze<Reason extends ScanMessage>(files: Record<string, FileRe
   return report;
 }
 
-export const exampleFiles: Record<string, FileResult> = {
+export const exampleFiles = {
   [packagePath]: {
     status: "read",
     text: JSON.stringify({ scripts: { postinstall: "echo example install" } }),
@@ -418,4 +421,4 @@ export const exampleFiles: Record<string, FileResult> = {
     text: JSON.stringify({ postCreateCommand: ["echo", "example container setup"] }),
   },
   [containerPaths[1]]: { status: "missing" },
-};
+} satisfies Record<string, FileResult>;

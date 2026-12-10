@@ -65,7 +65,7 @@ export function ScannerPage({ locale }: { locale: Locale }) {
               <li>
                 <h3>{Home.web}</h3>
                 <p>{Home.webScope}</p>
-                <code>*.html · *.htm</code>
+                <code>*.html · *.js · *.mjs · *.jsx</code>
               </li>
             </ul>
             <p className="scope-note">{Home.note}</p>

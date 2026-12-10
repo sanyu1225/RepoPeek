@@ -83,13 +83,41 @@ test("reports unreadable, missing, and unsupported coverage without following un
   ]);
 });
 
-test("reports truncated inventories and stops at the HTML and script limits", async () => {
-  const pages = Object.fromEntries(Array.from({ length: 13 }, (_, index) =>
-    [`page${index}.htm`, '<script src="first.js"></script><script>void 0;</script>']));
-  const input = sources({ ...pages, "first.js": "void 0;" });
-  const report = await analyzeWeb({ ...input, truncated: true });
+test("prioritizes the app entry and checks every supported file even with a truncated inventory", async () => {
+  const handler = 'document.addEventListener("copy", e => { e.clipboardData.setData("text/plain", "Example"); e.preventDefault(); });';
+  const demo = {
+    "public/index.html": '<script src="/entry.js"></script>',
+    "entry.js": handler,
+    "zz.html": '<script src="entry.js"></script><script src="zz.js"></script>',
+    "zz.js": handler,
+    "standalone.jsx": `const preview = <span>Example</span>;\n${handler}`,
+    "ignored.css": "body {}",
+  } as Record<string, string>;
+  for (let index = 0; index < 15; index++) {
+    demo[`charts/${index}.htm`] = `<script src="./${index}.js"></script>`;
+    demo[`charts/${index}.js`] = "void 0;";
+  }
+  const input = sources(demo);
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const progress: number[] = [];
+  const report = await analyzeWeb({
+    ...input,
+    truncated: true,
+    async read(path) {
+      maxInFlight = Math.max(maxInFlight, ++inFlight);
+      try { return await input.read(path); }
+      finally { inFlight--; }
+    },
+  }, update => progress.push(update.findings));
 
-  assert.equal(input.reads.length, 13);
-  assert.equal(input.reads.at(-1), "first.js");
-  assert.deepEqual(report.checks.flatMap(check => check.reason?.key ?? []), ["webTreeTruncated", "webLimit", "webLimit"]);
+  assert.deepEqual(input.reads.slice(0, 2), ["public/index.html", "entry.js"]);
+  assert.equal(input.reads.length, 35);
+  assert.equal(new Set(input.reads).size, 35);
+  assert.equal(maxInFlight, 6);
+  assert.equal(progress[1], 1);
+  assert.deepEqual(report.findings.map(({ path, line }) => ({ path, line })), [
+    { path: "entry.js", line: 1 }, { path: "zz.js", line: 1 }, { path: "standalone.jsx", line: 2 },
+  ]);
+  assert.deepEqual(report.checks.flatMap(check => check.reason?.key ?? []), ["webTreeTruncated"]);
 });

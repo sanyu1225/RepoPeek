@@ -2,9 +2,11 @@ import { parse } from "@babel/parser";
 import { parse as parseHtml } from "parse5";
 import type { FileResult, ScanMessage, ScanReport } from "./index";
 
-const maxPages = 12;
-const maxScripts = 12;
-const coveragePath = "*.html / *.htm";
+const filesPerBatch = 6;
+const htmlPath = /\.html?$/i;
+const scriptPath = /\.(?:m?js(?:\.download)?|jsx)$/i;
+const entryPoints = /^(?:public\/)?index\.html?$/i;
+const coveragePath = "*.html / *.htm / *.js / *.mjs / *.jsx";
 
 type WebSources<Reason extends ScanMessage> =
   | { status: "unavailable"; reason: Reason }
@@ -116,7 +118,7 @@ function resolve(scope: Scope | undefined, name: string) {
 function inspectScript(text: string): number | "invalid" | undefined {
   let root: Node;
   try {
-    root = parse(text, { sourceType: "unambiguous", attachComment: false }).program as unknown as Node;
+    root = parse(text, { sourceType: "unambiguous", attachComment: false, plugins: ["jsx"] }).program as unknown as Node;
   } catch {
     return "invalid";
   }
@@ -187,7 +189,7 @@ function localScriptPath(page: string, src: string) {
     }
   }
   const file = segments.join("/");
-  if (/\.m?js(?:\.download)?$/i.test(file)) return file;
+  if (scriptPath.test(file)) return file;
 }
 
 function pageScripts(html: string) {
@@ -218,33 +220,31 @@ function pageScripts(html: string) {
   return { scripts, hasBase };
 }
 
-export async function analyzeWeb<Reason extends ScanMessage>(sources: WebSources<Reason>): Promise<ScanReport<Reason>> {
+export type WebProgress = { processed: number; findings: number };
+
+export async function analyzeWeb<Reason extends ScanMessage>(
+  sources: WebSources<Reason>,
+  onProgress?: (progress: WebProgress) => void,
+): Promise<ScanReport<Reason>> {
   const result: ScanReport<Reason> = { findings: [], checks: [] };
   if (sources.status === "unavailable") {
     result.checks.push({ path: coveragePath, status: "unavailable", reason: sources.reason });
     return result;
   }
-  const pages = sources.paths.filter(path => /\.html?$/i.test(path));
-  pages.sort();
+  const pages = sources.paths.filter(path => htmlPath.test(path)).sort();
+  const scriptFiles = sources.paths.filter(path => scriptPath.test(path)).sort();
   if (sources.truncated) {
     result.checks.push({ path: coveragePath, status: "unavailable", reason: { key: "webTreeTruncated" } });
-  } else if (!pages.length) {
+  } else if (!pages.length && !scriptFiles.length) {
     result.checks.push({ path: coveragePath, status: "missing" });
   }
-  if (pages.length > maxPages) {
-    result.checks.push({ path: coveragePath, status: "unavailable", reason: { key: "webLimit" } });
-  }
+  const seenScripts = new Set<string>();
+  const read = sources.read;
+  let processed = 0;
 
-  const scripts = new Map<string, string>();
-  let scriptCount = 0;
-  let limitReached = false;
-  function reserveScript() {
-    if (scriptCount === maxScripts) {
-      limitReached = true;
-      return false;
-    }
-    scriptCount++;
-    return true;
+  function reportProgress(count: number) {
+    processed += count;
+    onProgress?.({ processed, findings: result.findings.length });
   }
 
   function inspect(path: string, text: string, lineOffset = 0, page?: string) {
@@ -265,40 +265,60 @@ export async function analyzeWeb<Reason extends ScanMessage>(sources: WebSources
     result.checks.push(file.status === "missing" ? { path, status: "missing" } : { path, ...file });
   }
 
-  const selectedPages = pages.slice(0, maxPages);
-  const html = await Promise.all(selectedPages.map(path => sources.read(path)));
-  for (const [index, page] of selectedPages.entries()) {
-    const file = html[index];
+  function checkPage(page: string, file: FileResult<Reason>) {
     if (file.status !== "read") {
       recordRead(page, file);
-      continue;
+      return [];
     }
 
     const { scripts: tags, hasBase } = pageScripts(file.text);
     result.checks.push({ path: page, status: "checked" });
+    const scripts: { path: string; page?: string }[] = [];
     let unsupported = false;
     let invalidInline = false;
     for (const tag of tags) {
       if ("src" in tag) {
         const path = hasBase ? undefined : localScriptPath(page, tag.src);
         if (!path) unsupported = true;
-        else if (!scripts.has(path) && reserveScript()) scripts.set(path, page);
-      } else if (tag.text.trim() && reserveScript() && !inspect(page, tag.text, tag.lineOffset)) {
+        else if (!seenScripts.has(path)) {
+          seenScripts.add(path);
+          scripts.push({ path, page });
+        }
+      } else if (tag.text.trim() && !inspect(page, tag.text, tag.lineOffset)) {
         invalidInline = true;
       }
     }
     if (unsupported) result.checks.push({ path: page, status: "unavailable", reason: { key: "webScriptUnsupported" } });
     if (invalidInline) result.checks.push({ path: page, status: "unavailable", reason: { key: "webScriptParse" } });
+    return scripts;
   }
 
-  if (limitReached) result.checks.push({ path: "HTML <script>", status: "unavailable", reason: { key: "webLimit" } });
-  const paths = [...scripts.keys()];
-  const reads = await Promise.all(paths.map(path => sources.read(path)));
-  for (const [index, path] of paths.entries()) {
-    const file = reads[index];
-    if (file.status !== "read") recordRead(path, file);
-    else if (inspect(path, file.text, 0, scripts.get(path))) result.checks.push({ path, status: "checked" });
-    else result.checks.push({ path, status: "unavailable", reason: { key: "webScriptParse" } });
+  async function checkScripts(scripts: { path: string; page?: string }[]) {
+    for (let index = 0; index < scripts.length; index += filesPerBatch) {
+      const batch = scripts.slice(index, index + filesPerBatch);
+      const files = await Promise.all(batch.map(({ path }) => read(path)));
+      for (const [offset, { path, page }] of batch.entries()) {
+        const file = files[offset];
+        if (file.status !== "read") recordRead(path, file);
+        else if (inspect(path, file.text, 0, page)) result.checks.push({ path, status: "checked" });
+        else result.checks.push({ path, status: "unavailable", reason: { key: "webScriptParse" } });
+      }
+      reportProgress(batch.length);
+    }
   }
+
+  async function checkPages(paths: string[]) {
+    for (let index = 0; index < paths.length; index += filesPerBatch) {
+      const batch = paths.slice(index, index + filesPerBatch);
+      const files = await Promise.all(batch.map(path => read(path)));
+      const scripts = batch.flatMap((path, offset) => checkPage(path, files[offset]));
+      reportProgress(batch.length);
+      await checkScripts(scripts);
+    }
+  }
+
+  await checkPages(pages.filter(path => entryPoints.test(path)));
+  await checkPages(pages.filter(path => !entryPoints.test(path)));
+  await checkScripts(scriptFiles.filter(path => !seenScripts.has(path)).map(path => ({ path })));
   return result;
 }

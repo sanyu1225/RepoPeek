@@ -58,3 +58,48 @@ test("unsupported or malformed pnpm lockfile reports incomplete without download
     assert.equal(report.checks[0]?.reason?.key, "dependencyLock");
   }
 });
+
+test("checks known npm manifest versions without fetching packages or requiring a lockfile", async () => {
+  const report = await analyzeDependencies({
+    status: "read", text: '{\n  "dependencies": {\n    "redux-ace": "1.0.3",\n    "logger": "npm:rtk-logger@^1.11.0"\n  }\n}',
+  }, async () => ({ status: "missing" }), async () => assert.fail("must not fetch an unpinned package"));
+
+  assert.deepEqual(report.findings.map(finding => [finding.detail.key, finding.advisory?.id, finding.path, finding.line]), [
+    ["dependencyAdvisoryExact", "MAL-2025-31949", "package.json", 3],
+    ["dependencyAdvisoryRange", "MAL-2025-42073", "package.json", 4],
+  ]);
+  assert.ok(report.checks.some(check => check.reason?.key === "dependencyLock"));
+});
+
+test("points to a known transitive locked version without downloading it", async () => {
+  const archived: string[] = [];
+  const report = await analyzeDependencies(manifest, async () => ({
+    status: "read", text: JSON.stringify({ packages: {
+      "node_modules/ordinary": { version: "1.0.0", integrity },
+      "node_modules/ordinary/node_modules/redux-ace": { version: "1.0.3", integrity },
+    } }, null, 2),
+  }), async ({ name }) => {
+    archived.push(name);
+    return { files: [], partial: false };
+  });
+
+  assert.deepEqual(archived, ["ordinary"]);
+  assert.equal(report.findings[0]?.detail.key, "dependencyAdvisoryLocked");
+  assert.equal(report.findings[0]?.path, "package-lock.json");
+  assert.equal(report.findings[0]?.line, 8);
+  assert.ok(report.checks.some(check => check.reason?.key === "dependencyAdvisoryArchiveSkipped"));
+});
+
+test("checks the manifest range when npm's lock does not establish a different resolution", async () => {
+  const properties = { dependencies: { "redux-ace": "^1.0.0", "rtk-logger": "latest" } };
+  for (const rootMatches of [true, false]) {
+    const report = await analyzeDependencies({ status: "read", text: JSON.stringify(properties) }, async () => ({
+      status: "read", text: JSON.stringify({ packages: {
+        "": rootMatches ? properties : {},
+        "node_modules/redux-ace": { version: "1.0.2", integrity },
+      } }),
+    }), async () => ({ files: [], partial: false }));
+    assert.equal(report.findings.some(finding => finding.detail.key === "dependencyAdvisoryRange"), !rootMatches);
+    assert.ok(report.checks.some(check => check.reason?.key === "dependencyAdvisoryUnresolved"));
+  }
+});

@@ -322,7 +322,6 @@ export async function readWebSources({ host, name, sha }: Pick<Repository, "host
     }
 
     const { truncated } = data;
-    const signal = AbortSignal.timeout(requestTimeoutMs);
     return {
       status: "read" as const,
       paths: [...regularFiles.keys(), ...otherPaths],
@@ -337,7 +336,7 @@ export async function readWebSources({ host, name, sha }: Pick<Repository, "host
         if (size > webFileBytes) {
           return Promise.resolve({ status: "unavailable", reason: { key: "sizeLimit", values: { kilobytes: webFileBytes / 1024 } } });
         }
-        return readConfiguration(host, name, sha, path, signal, webFileBytes);
+        return readConfiguration(host, name, sha, path, undefined, webFileBytes);
       },
     };
   } catch (error) {
