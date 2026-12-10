@@ -91,7 +91,8 @@
     "launchShellPartial": "A supported part of this shell script was traced. Shell execution order, expansions or other commands remain unverified.",
     "launchCrossTitle": "Network and execution signals in different files",
     "launchCross": "A file in this trace makes a network request at {network}. Another file exposes an execution-related API. Review whether the code connects them.",
-    "dependencyLock": "A supported npm package-lock with pinned packages is required.",
+    "registryIntegrity": "Verified against the npm registry digest. The Yarn cache checksum was not verified.",
+    "dependencyLock": "A readable npm, pnpm, or Yarn lockfile with pinned versions is required.",
     "dependencyCoverage": "Some locked packages are unsupported, lack a SHA-512 hash, or exceed the package count limit.",
     "dependencyArchive": "Could not read or verify the pinned npm archive.",
     "dependencyPartial": "Only part of this package archive could be inspected."

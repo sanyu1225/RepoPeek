@@ -109,7 +109,8 @@
     "launchShellPartial": "已追蹤這段 Shell 腳本中可辨識的指令。執行順序、變數展開或其他指令仍可能無法確認。",
     "launchCrossTitle": "不同檔案出現網路請求與執行訊號",
     "launchCross": "這條追蹤在 {network} 發現網路請求，另一個檔案使用與程式執行相關的 API。請複查兩者是否相連。",
-    "dependencyLock": "需要有固定套件版本的 npm package-lock.json。",
+    "registryIntegrity": "已用 npm Registry 的 SHA-512 驗證套件。Yarn 快取的校驗碼尚未驗證。",
+    "dependencyLock": "需要可讀取且含固定版本的 npm、pnpm 或 Yarn lockfile。",
     "dependencyCoverage": "部分鎖定套件不受支援、缺少 SHA-512，或超過套件數量上限。",
     "dependencyArchive": "無法讀取或驗證鎖定版本的 npm 套件。",
     "dependencyPartial": "這份 npm 套件只能檢查部分內容。"

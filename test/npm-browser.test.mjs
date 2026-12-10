@@ -46,8 +46,9 @@ test("browser verifies the locked archive and reports late install entries", asy
   const browser = await puppeteer.launch(process.env.CHROME_PATH
     ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
   t.after(() => browser.close());
-  for (const valid of [true, false]) {
-    await t.test(valid ? "prioritizes all three hooks" : "rejects a mismatched digest", async () => {
+  for (const format of ["npm", "pnpm", "yarn-classic", "yarn-modern", "bad-digest"]) {
+    const valid = format !== "bad-digest";
+    await t.test(format, async () => {
       const page = await browser.newPage();
       try {
         const hash = createHash("sha512").update(valid ? tarball : "different").digest("base64");
@@ -57,6 +58,14 @@ test("browser verifies the locked archive and reports late install entries", asy
             version: "1.0.0", integrity: "sha512-" + hash, resolved: "https://fixture.invalid/untrusted",
           } } }),
         };
+        if (format === "pnpm" || format.startsWith("yarn")) {
+          delete files["package-lock.json"];
+          if (format === "pnpm") files["pnpm-lock.yaml"] =
+            `lockfileVersion: '9.0'\npackages:\n  hook-fixture@1.0.0:\n    resolution: {integrity: sha512-${hash}}\n`;
+          else files["yarn.lock"] = format === "yarn-classic"
+            ? `# yarn lockfile v1\n\nhook-fixture@^1.0.0:\n  version "1.0.0"\n  integrity sha512-${hash}\n`
+            : '__metadata: {version: 8}\n"hook-fixture@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "hook-fixture@npm:1.0.0"\n  checksum: 10/example\n';
+        }
         let downloads = 0;
         const unexpected = [];
         await page.setRequestInterception(true);
@@ -78,6 +87,8 @@ test("browser verifies the locked archive and reports late install entries", asy
             const body = files[req.url().slice(prefix.length)];
             return req.respond({ headers, status: body ? 200 : 404, body: body ?? "" });
           }
+          if (format === "yarn-modern" && req.url() === "https://registry.npmjs.org/hook-fixture/1.0.0")
+            return req.respond({ headers, body: JSON.stringify({ name: "hook-fixture", version: "1.0.0", dist: { integrity: "sha512-" + hash } }) });
           if (req.url() === registry) {
             downloads++;
             return req.respond({ headers, body: tarball });
@@ -95,6 +106,7 @@ test("browser verifies the locked archive and reports late install entries", asy
         const links = await page.$$eval('.findings a[href="https://www.npmjs.com/package/hook-fixture/v/1.0.0"]',
           nodes => nodes.map(n => n.parentElement.textContent));
         if (valid) {
+          if (format === "yarn-modern") assert.match(coverage, /Yarn cache checksum was not verified/);
           assert.match(coverage, /Only part of this package archive/);
           assert.equal(links.length, 4);
           assert.ok(links.some(text => text.endsWith("scripts/setup.sh:2")));

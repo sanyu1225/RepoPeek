@@ -18,7 +18,7 @@ type RuleMessage = ScanMessage<
   "terminalProfileTitle" | "terminalProfileCommand" | "terminalDefaultCommand" |
   "processCallTitle" | "processCall" | "processCrossCall" | "processCrossImport" |
   "shellPipeTitle" | "shellPipe" | "launchShellPartial" | "launchCrossTitle" | "launchCross" |
-  "dependencyLock" | "dependencyCoverage" | "dependencyArchive" | "dependencyPartial"
+  "registryIntegrity" | "dependencyLock" | "dependencyCoverage" | "dependencyArchive" | "dependencyPartial"
 >;
 
 type Finding = {

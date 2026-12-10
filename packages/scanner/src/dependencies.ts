@@ -1,15 +1,11 @@
+import { lockfiles, object, parseLock, type LockPath } from "./lockfiles";
 import { inspectSource } from "./launch";
 import type { FileResult, ScanMessage, ScanReport } from "./index";
 
-export type LockedPackage = { name: string; version: string; integrity: string };
+export type LockedPackage = { name: string; version: string; integrity: string | null };
 export type PackageFiles = { files: { path: string; text: string }[]; partial: boolean; trace?: ScanReport<{ key: "dependencyPartial" }> };
 const packageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const packageVersion = /^\d+\.\d+\.\d+(?:-[a-z\d.-]+)?(?:\+[a-z\d.-]+)?$/i;
-
-function object(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown> : undefined;
-}
 
 function parse(text: string) {
   try { return object(JSON.parse(text.replace(/^\uFEFF/, ""))); }
@@ -18,7 +14,7 @@ function parse(text: string) {
 
 export async function analyzeDependencies<Reason extends ScanMessage>(
   manifest: FileResult<Reason> | undefined,
-  readLock: () => Promise<FileResult<Reason>>,
+  readLock: (path: LockPath) => Promise<FileResult<Reason>>,
   readPackage: (dependency: LockedPackage) => Promise<PackageFiles | undefined>,
 ): Promise<ScanReport<Reason>> {
   const report: ScanReport<Reason> = { findings: [], checks: [] };
@@ -28,11 +24,20 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
   ));
   if (!direct.size) return report;
 
-  const lock = await readLock();
-  const packages = lock.status === "read" ? object(parse(lock.text)?.packages) : undefined;
+  const manager = String(config?.packageManager ?? "").split("@")[0];
+  const paths = manager === "pnpm" || manager === "yarn" || manager === "npm"
+    ? [lockfiles[manager]] : Object.values(lockfiles);
+  let path = paths[0];
+  let lock = await readLock(path);
+  for (const alternative of paths.slice(1)) {
+    if (lock.status !== "missing") break;
+    path = alternative;
+    lock = await readLock(path);
+  }
+  const packages = lock.status === "read" ? parseLock(path, lock.text) : undefined;
   if (!packages) {
     report.checks.push({
-      path: "package-lock.json", status: "unavailable",
+      path: lock.status === "missing" ? paths.join(" / ") : path, status: "unavailable",
       reason: lock.status === "unavailable" ? lock.reason : { key: "dependencyLock" },
     });
     return report;
@@ -41,20 +46,18 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
   const candidates = new Map<string, { dependency: LockedPackage; priority: number }>();
   let incomplete = false;
   const lockedDirect = new Set<string>();
-  for (const [path, metadata] of Object.entries(packages)) {
-    if (!path.startsWith("node_modules/")) continue;
-    const name = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
+  for (const { name, metadata, top, registryHash } of packages) {
     const data = object(metadata);
     if (!packageName.test(name) || name.length > 214 || data?.link === true ||
         data?.name && data.name !== name || typeof data?.version !== "string" ||
-        !packageVersion.test(data.version) || typeof data.integrity !== "string" ||
-        !/^sha512-[a-z\d+/]{86}==$/i.test(data.integrity)) {
+        !packageVersion.test(data.version) || (!registryHash && (typeof data.integrity !== "string" ||
+        !/^sha512-[a-z\d+/]{86}==$/i.test(data.integrity)))) {
       incomplete = true;
       continue;
     }
 
-    const dependency = { name, version: data.version, integrity: data.integrity };
-    if (path === `node_modules/${name}`) lockedDirect.add(name);
+    const dependency = { name, version: data.version, integrity: typeof data.integrity === "string" ? data.integrity : null };
+    if (top) lockedDirect.add(name);
     const key = `${name}@${dependency.version}`;
     const existing = candidates.get(key);
     if (existing && existing.dependency.integrity !== dependency.integrity) {
@@ -70,9 +73,9 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
   // A small, explicit cap keeps a browser scan from downloading an entire dependency tree.
   const selected = ordered.slice(0, 4);
   if (incomplete || ordered.length > selected.length || !selected.length) {
-    report.checks.push({ path: "package-lock.json", status: "unavailable", reason: { key: "dependencyCoverage" } });
+    report.checks.push({ path, status: "unavailable", reason: { key: "dependencyCoverage" } });
   } else {
-    report.checks.push({ path: "package-lock.json", status: "checked" });
+    report.checks.push({ path, status: "checked" });
   }
 
   const results = await Promise.all(selected.map(async ({ dependency }) => {
@@ -85,6 +88,9 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
       report.checks.push({ path: label, status: "unavailable", reason: { key: "dependencyArchive" } });
       continue;
     }
+    if (dependency.integrity === null) report.checks.push({
+      path: label, status: "unavailable", reason: { key: "registryIntegrity" },
+    });
     let partial = result.partial;
     if (result.trace) {
       for (const finding of result.trace.findings) {
@@ -115,6 +121,7 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
         });
       }
     }
+    if (!partial && dependency.integrity === null) continue;
     report.checks.push(partial
       ? { path: label, status: "unavailable", reason: { key: "dependencyPartial" } }
       : { path: label, status: "checked" });

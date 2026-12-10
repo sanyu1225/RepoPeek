@@ -100,19 +100,25 @@ async function parseArchive(bytes: Uint8Array): Promise<PackageFiles> {
 }
 
 export async function readNpmPackage(dependency: LockedPackage): Promise<PackageFiles | undefined> {
-  const { name, version, integrity } = dependency;
+  const { name, version } = dependency;
+  let { integrity } = dependency;
   if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name) ||
       !/^\d+\.\d+\.\d+(?:-[a-z\d.-]+)?(?:\+[a-z\d.-]+)?$/i.test(version) ||
-      !/^sha512-[a-z\d+/]{86}==$/i.test(integrity)) return undefined;
+      (integrity !== null && !/^sha512-[a-z\d+/]{86}==$/i.test(integrity))) return undefined;
   const segments = name.split("/");
   const base = segments.map(encodeURIComponent).join("/");
   const archive = encodeURIComponent(`${segments.at(-1)}-${version}.tgz`);
   try {
-    const response = await fetch(`https://registry.npmjs.org/${base}/-/${archive}`, {
-      credentials: "omit",
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
-    });
+    const options: RequestInit = { credentials: "omit", redirect: "error", signal: AbortSignal.timeout(10_000) };
+    if (integrity === null) {
+      const meta = await fetch(`https://registry.npmjs.org/${base}/${encodeURIComponent(version)}`, options);
+      if (!meta.ok || !meta.body) return undefined;
+      const record = JSON.parse(decoder.decode(await readBytes(meta.body, sourceLimit)));
+      if (record.name !== name || record.version !== version || typeof record.dist?.integrity !== "string" ||
+          !/^sha512-[a-z\d+/]{86}==$/i.test(record.dist.integrity)) return undefined;
+      integrity = record.dist.integrity;
+    }
+    const response = await fetch(`https://registry.npmjs.org/${base}/-/${archive}`, options);
     if (!response.ok || !response.body) {
       void response.body?.cancel().catch(() => {});
       return undefined;

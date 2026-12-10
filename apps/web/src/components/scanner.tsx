@@ -121,7 +121,7 @@ export function Scanner() {
       const manifest = files["package.json"]
       const [launch, dependencies] = await Promise.all([
         analyzeLaunch(manifest, launchSourceReader(name, sha)),
-        analyzeDependencies(manifest, () => launchSourceReader(name, sha)("package-lock.json"), readNpmPackage),
+        analyzeDependencies(manifest, launchSourceReader(name, sha), readNpmPackage),
       ])
       result.findings.push(...launch.findings, ...dependencies.findings)
       result.checks.push(...launch.checks, ...dependencies.checks)

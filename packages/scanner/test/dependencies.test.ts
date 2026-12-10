@@ -33,3 +33,28 @@ test("skips workspaces and reports lockfile coverage gaps", async () => {
   }), async () => assert.fail("must not download a workspace"));
   assert.equal(report.checks[0]?.reason?.key, "dependencyCoverage");
 });
+
+test("pnpm prefers the declared manager, preserves scoped versions and skips local references", async () => {
+  const requested: string[] = [];
+  const report = await analyzeDependencies({
+    status: "read", text: JSON.stringify({ packageManager: "pnpm@9.0.0", dependencies: { "@scope/pkg": "1.x" } }),
+  }, async path => {
+    assert.equal(path, "pnpm-lock.yaml");
+    return { status: "read", text: `lockfileVersion: '6.0'\npackages:\n  '/@scope/pkg@1.2.3(peer@1)':\n    resolution: {integrity: ${integrity}}\n  'file:local': {}\n` };
+  }, async pkg => {
+    requested.push(pkg.name + "@" + pkg.version);
+    assert.equal(pkg.integrity, integrity);
+    return { files: [], partial: false };
+  });
+  assert.deepEqual(requested, ["@scope/pkg@1.2.3"]);
+  assert.ok(report.checks.some(c => c.reason?.key === "dependencyCoverage"));
+});
+
+test("unsupported or malformed pnpm lockfile reports incomplete without downloads", async () => {
+  for (const text of ["lockfileVersion: 99\npackages: {}", "packages: ["]) {
+    const report = await analyzeDependencies(manifest, async path => path === "package-lock.json"
+      ? { status: "missing" } : { status: "read", text }, async () => assert.fail("no package should be fetched"));
+    assert.equal(report.checks[0]?.path, "pnpm-lock.yaml");
+    assert.equal(report.checks[0]?.reason?.key, "dependencyLock");
+  }
+});
