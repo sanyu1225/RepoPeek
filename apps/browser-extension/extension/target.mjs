@@ -32,7 +32,13 @@ export function repositoryTarget(tabUrl) {
 }
 
 export function scannerUrl(target, language) {
-  const chinese = /^zh(?:-|$)/i.test(language ?? "");
+  let chinese = false;
+  if (language) {
+    try {
+      const locale = new Intl.Locale(language).maximize();
+      chinese = locale.language === "zh" && locale.script === "Hant";
+    } catch { /* Unknown languages use English. */ }
+  }
   const url = new URL(chinese ? "/zh-TW/" : "/", scannerOrigin);
   url.hash = new URLSearchParams({ repo: target.url }).toString();
   return url.href;

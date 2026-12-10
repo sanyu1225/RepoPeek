@@ -1,3 +1,4 @@
+import { LanguageLink } from "@/components/language-link";
 import { CodeLoupe } from "@/components/code-loupe";
 import { Scanner } from "@/components/scanner";
 import { ThemePreference } from "@/components/theme-preference";
@@ -24,9 +25,7 @@ export function ScannerPage({ locale }: { locale: Locale }) {
         </a>
         <div className="header-controls">
           <nav aria-label={Navigation.language}>
-            <a className="locale-switch" href={localePaths[otherLocale]} hrefLang={otherLocale} lang={otherLocale}>
-              {otherLocale === "en" ? "English" : "繁體中文"}
-            </a>
+            <LanguageLink locale={otherLocale} path={localePaths[otherLocale]} />
           </nav>
           <ThemePreference />
         </div>

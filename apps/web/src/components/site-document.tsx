@@ -1,3 +1,4 @@
+import { localeBootstrap } from "@/lib/locale-bootstrap";
 import type { ReactNode } from "react";
 import { LocaleProvider } from "@/components/locale-provider";
 import { dictionaries, type Locale } from "@/i18n/config";
@@ -9,6 +10,7 @@ export function SiteDocument({ locale, children }: { locale: Locale; children: R
   return (
     <html lang={locale} suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: localeBootstrap }} />
         <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
       </head>
       <body>
