@@ -14,7 +14,9 @@
     "launch": "Node.js launch scripts",
     "launchNote": "Follows direct Node.js scripts and common Vite and Next.js development entry points. Shell wrappers, external packages and runtime-selected files may be outside coverage.",
     "dependencies": "npm package sources",
-    "dependencyScope": "Checks up to four lockfile-pinned npm packages, prioritizing install hooks."
+    "dependencyScope": "Checks up to four lockfile-pinned npm packages, prioritizing install hooks.",
+    "web": "Static web pages",
+    "webScope": "Checks clipboard overwrites in selected HTML pages and their local scripts on GitHub."
   },
   "Access": {
     "title": "From link to scan",
@@ -33,9 +35,9 @@
     "submit": "Scan repository", "scanning": "Scanning…",
     "hint": "Paste a GitHub, GitLab.com, Bitbucket Cloud or Gitee project URL. GitHub also supports branch and commit URLs and <code>owner/repo</code>.",
     "example": "Try an example", "exampleName": "Example repository", "fetching": "Fetching repository files.",
-    "ready": "{count, plural, =0 {Report ready. No execution points found.} one {Report ready. # execution point found.} other {Report ready. # execution points found.}}",
+    "ready": "{count, plural, =0 {Report ready. No findings.} one {Report ready. # finding.} other {Report ready. # findings.}}",
     "report": "Scan report", "sample": "Sample report", "commit": "Commit",
-    "empty": "No execution points were found in the files checked.",
+    "empty": "No findings in the completed checks.",
     "coverage": "File coverage", "checked": "Checked", "missing": "File absent", "unavailable": "Unavailable",
     "Editor": "Editor", "Install": "Install", "Container": "Container",
     "Run": "Run",
@@ -43,13 +45,14 @@
     "partialEmpty": "No findings in the completed checks. Some checks are still incomplete.",
     "coverageComplete": "Selected checks complete",
     "coverageCounts": "{checked, number} checked. {missing, number} files absent. {unavailable, number} items unverified.",
-    "Dependency": "Packages"
+    "Dependency": "Packages",
+    "Web": "Web"
   },
   "ScanMessage": {
     "invalidRepository": "Enter a public GitHub, GitLab.com, Bitbucket Cloud, or Gitee repository URL.",
     "timeout": "The host took too long to respond. Try again.",
     "connection": "Could not reach the host. Check your connection and repository URL.",
-    "sizeLimit": "The host response exceeds the 256 KB read limit.",
+    "sizeLimit": "The host response exceeds the {kilobytes, number} KB read limit.",
     "invalidEncoding": "The host response could not be read as UTF-8 text.",
     "rateLimit": "The host's request limit was reached. Try again later.",
     "httpStatus": "The host returned HTTP {status}.",
@@ -96,6 +99,15 @@
     "dependencyLock": "A readable npm, pnpm, or Yarn lockfile with pinned versions is required.",
     "dependencyCoverage": "Some locked packages are unsupported, lack a SHA-512 hash, or exceed the package count limit.",
     "dependencyArchive": "Could not read or verify the pinned npm archive.",
-    "dependencyPartial": "Only part of this package archive could be inspected."
+    "dependencyPartial": "Only part of this package archive could be inspected.",
+    "clipboardTitle": "Clipboard text overwrite on copy",
+    "clipboardOverwrite": "This copy handler overwrites clipboard text and cancels the default copy behavior. Review what text it copies.",
+    "webLimit": "The static web check reached its HTML or script count limit.",
+    "webScriptUnsupported": "Some referenced scripts could not be followed as local files. External sources, custom base URLs and unsupported script paths are outside coverage.",
+    "webScriptParse": "A script could not be parsed as JavaScript.",
+    "webTreeTruncated": "The host returned an incomplete file tree.",
+    "webTreeUnreadable": "The file tree could not be read.",
+    "webHostUnsupported": "Static web discovery is currently available for GitHub repositories.",
+    "webFileUnsupported": "This path is not a regular repository file."
   }
 }

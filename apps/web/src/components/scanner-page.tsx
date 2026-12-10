@@ -62,6 +62,11 @@ export function ScannerPage({ locale }: { locale: Locale }) {
                 <p>{Home.dependencyScope}</p>
                 <code>package-lock.json · pnpm-lock.yaml · yarn.lock</code>
               </li>
+              <li>
+                <h3>{Home.web}</h3>
+                <p>{Home.webScope}</p>
+                <code>*.html · *.htm</code>
+              </li>
             </ul>
             <p className="scope-note">{Home.note}</p>
           </aside>

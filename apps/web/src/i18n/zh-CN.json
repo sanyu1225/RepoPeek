@@ -14,7 +14,9 @@
     "launch": "Node.js 启动脚本",
     "launchNote": "跟踪直接执行的 Node.js 命令，以及 Vite、Next.js 常见的开发入口。Shell 包装、外部软件包和执行时才决定的文件可能不在范围内。",
     "dependencies": "npm 软件包源码",
-    "dependencyScope": "从 lockfile 选最多四个锁定版本，优先检查有安装脚本的软件包。"
+    "dependencyScope": "从 lockfile 选最多四个锁定版本，优先检查有安装脚本的软件包。",
+    "web": "静态网页",
+    "webScope": "检查 GitHub 上部分 HTML 页面及其本地脚本是否覆盖剪贴板。"
   },
   "Access": {
     "title": "拿到链接，就能开始扫描",
@@ -44,11 +46,11 @@
     "example": "看示例",
     "exampleName": "示例仓库",
     "fetching": "正在读取仓库的配置文件。",
-    "ready": "扫描完成，找到 {count, number} 项自动执行配置。",
+    "ready": "扫描完成，找到 {count, number} 项结果。",
     "report": "扫描报告",
     "sample": "示例报告",
     "commit": "Commit",
-    "empty": "已检查的文件中，没有找到这几类自动执行配置。",
+    "empty": "已完成的检查没有发现需要标记的项目。",
     "coverage": "检查明细",
     "checked": "已检查",
     "missing": "文件不存在",
@@ -61,13 +63,14 @@
     "partialEmpty": "没有发现可疑配置，但有些项目还没扫到。",
     "coverageComplete": "已完成指定项目的检查",
     "coverageCounts": "已检查 {checked, number} 项，{missing, number} 个文件不存在，{unavailable, number} 项未能确认。",
-    "Dependency": "软件包"
+    "Dependency": "软件包",
+    "Web": "网页"
   },
   "ScanMessage": {
     "invalidRepository": "请粘贴公开的 GitHub、GitLab.com、Bitbucket Cloud 或 Gitee 项目网址。",
     "timeout": "托管平台响应超时，请再试一次。",
     "connection": "连不上托管平台。请确认网络连接和仓库网址。",
-    "sizeLimit": "托管平台返回的内容超过 256 KB 读取上限。",
+    "sizeLimit": "托管平台返回的内容超过 {kilobytes, number} KB 读取上限。",
     "invalidEncoding": "无法以 UTF-8 读取托管平台返回的内容。",
     "rateLimit": "托管平台的请求次数已达上限，请稍后再试。",
     "httpStatus": "托管平台返回 HTTP {status}。",
@@ -114,6 +117,15 @@
     "dependencyLock": "需要可读取且含锁定版本的 npm、pnpm 或 Yarn lockfile。",
     "dependencyCoverage": "部分锁定软件包不受支持、缺少 SHA-512，或超过软件包数量上限。",
     "dependencyArchive": "无法读取或验证锁定版本的 npm 软件包。",
-    "dependencyPartial": "这份 npm 软件包只能检查部分内容。"
+    "dependencyPartial": "这份 npm 软件包只能检查部分内容。",
+    "clipboardTitle": "复制时覆盖剪贴板文本",
+    "clipboardOverwrite": "这个复制事件处理函数会覆盖剪贴板文本，并取消默认复制行为。请检查实际复制的内容。",
+    "webLimit": "静态网页检查已达到 HTML 或脚本数量上限。",
+    "webScriptUnsupported": "部分脚本引用无法作为本地文件追踪。外部来源、自定义基准网址和不支持的脚本路径不在检查范围内。",
+    "webScriptParse": "有脚本无法解析为 JavaScript。",
+    "webTreeTruncated": "托管平台返回的文件列表不完整。",
+    "webTreeUnreadable": "无法读取文件列表。",
+    "webHostUnsupported": "静态网页发现目前支持 GitHub 仓库。",
+    "webFileUnsupported": "这个路径不是仓库中的普通文件。"
   }
 }

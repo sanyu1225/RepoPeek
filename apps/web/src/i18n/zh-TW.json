@@ -14,7 +14,9 @@
     "launch": "Node.js 啟動腳本",
     "launchNote": "追蹤直接執行的 Node.js 指令，以及 Vite、Next.js 常見的開發入口。Shell 包裝、外部套件和執行時才決定的檔案可能不在範圍內。",
     "dependencies": "npm 套件原始碼",
-    "dependencyScope": "從 lockfile 選最多四個固定版本，優先檢查有安裝腳本的套件。"
+    "dependencyScope": "從 lockfile 選最多四個固定版本，優先檢查有安裝腳本的套件。",
+    "web": "靜態網頁",
+    "webScope": "檢查 GitHub 上部分 HTML 頁面及其本地腳本是否覆寫剪貼簿。"
   },
   "Access": {
     "title": "拿到連結，就能開始掃描",
@@ -44,11 +46,11 @@
     "example": "看範例",
     "exampleName": "範例 repo",
     "fetching": "正在讀取 repo 的設定檔。",
-    "ready": "掃描完成，找到 {count, number} 項自動執行設定。",
+    "ready": "掃描完成，找到 {count, number} 項結果。",
     "report": "掃描報告",
     "sample": "範例報告",
     "commit": "Commit",
-    "empty": "已檢查的檔案中，沒有找到這幾類自動執行設定。",
+    "empty": "已完成的檢查沒有發現可標記的項目。",
     "coverage": "檢查明細",
     "checked": "已檢查",
     "missing": "檔案不存在",
@@ -61,13 +63,14 @@
     "partialEmpty": "沒有發現可疑設定，但有些項目還沒掃到。",
     "coverageComplete": "已完成指定項目的檢查",
     "coverageCounts": "已檢查 {checked, number} 項，{missing, number} 個檔案不存在，{unavailable, number} 項未能確認。",
-    "Dependency": "套件"
+    "Dependency": "套件",
+    "Web": "網頁"
   },
   "ScanMessage": {
     "invalidRepository": "請貼上公開的 GitHub、GitLab.com、Bitbucket Cloud 或 Gitee 專案網址。",
     "timeout": "代管平台 回應逾時，請再試一次。",
     "connection": "連不上 代管平台。請確認網路連線和 repo 網址。",
-    "sizeLimit": "代管平台 回傳的內容超過 256 KB 讀取上限。",
+    "sizeLimit": "代管平台回傳的內容超過 {kilobytes, number} KB 讀取上限。",
     "invalidEncoding": "無法以 UTF-8 讀取 代管平台 回傳的內容。",
     "rateLimit": "代管平台 的請求次數已達上限，請稍後再試。",
     "httpStatus": "代管平台 回傳 HTTP {status}。",
@@ -114,6 +117,15 @@
     "dependencyLock": "需要可讀取且含固定版本的 npm、pnpm 或 Yarn lockfile。",
     "dependencyCoverage": "部分鎖定套件不受支援、缺少 SHA-512，或超過套件數量上限。",
     "dependencyArchive": "無法讀取或驗證鎖定版本的 npm 套件。",
-    "dependencyPartial": "這份 npm 套件只能檢查部分內容。"
+    "dependencyPartial": "這份 npm 套件只能檢查部分內容。",
+    "clipboardTitle": "複製時覆寫剪貼簿文字",
+    "clipboardOverwrite": "這個複製事件處理函式會覆寫剪貼簿文字，並取消預設複製行為。請檢查實際複製的內容。",
+    "webLimit": "靜態網頁檢查已達 HTML 或腳本數量上限。",
+    "webScriptUnsupported": "部分腳本引用無法作為本地檔案追蹤。外部來源、自訂基準網址及不支援的腳本路徑不在檢查範圍內。",
+    "webScriptParse": "有腳本無法解析為 JavaScript。",
+    "webTreeTruncated": "代管平台回傳的檔案清單不完整。",
+    "webTreeUnreadable": "無法讀取檔案清單。",
+    "webHostUnsupported": "靜態網頁探索目前支援 GitHub 程式庫。",
+    "webFileUnsupported": "這個路徑不是程式庫的一般檔案。"
   }
 }

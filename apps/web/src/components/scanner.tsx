@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { readNpmPackage } from "@/lib/npm"
-import { evidenceUrl, type Host, fetchRepository, launchSourceReader } from "@/lib/github"
+import { evidenceUrl, type Host, fetchRepository, launchSourceReader, readWebSources } from "@/lib/github"
 import { analyze, exampleFiles } from "@repopeek/scanner"
 import { ScanError, type ScanMessage } from "@/lib/scan-message"
 
@@ -129,17 +129,21 @@ export function Scanner() {
     try {
       const { host, name, sha, files } = await fetchRepository(input)
       const result = analyze(files)
-      const [{ analyzeLaunch }, { analyzeDependencies }] = await Promise.all([
+      const [{ analyzeLaunch }, { analyzeDependencies }, { analyzeWeb }] = await Promise.all([
         import("@repopeek/scanner/launch"),
         import("@repopeek/scanner/dependencies"),
+        import("@repopeek/scanner/web"),
       ])
       const manifest = files["package.json"]
-      const [launch, dependencies] = await Promise.all([
+      const reports = await Promise.all([
         analyzeLaunch(manifest, launchSourceReader(name, sha, host)),
         analyzeDependencies(manifest, launchSourceReader(name, sha, host), readNpmPackage),
+        readWebSources({ host, name, sha }).then(analyzeWeb<ScanMessage>),
       ])
-      result.findings.push(...launch.findings, ...dependencies.findings)
-      result.checks.push(...launch.checks, ...dependencies.checks)
+      for (const report of reports) {
+        result.findings.push(...report.findings)
+        result.checks.push(...report.checks)
+      }
       setReport({ host, name, sha, result })
     } catch (cause) {
       setError(cause instanceof ScanError ? cause.localized : { key: "scanFailed" })

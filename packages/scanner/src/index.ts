@@ -18,11 +18,12 @@ type RuleMessage = ScanMessage<
   "terminalProfileTitle" | "terminalProfileCommand" | "terminalDefaultCommand" |
   "processCallTitle" | "processCall" | "processCrossCall" | "processCrossImport" |
   "shellPipeTitle" | "shellPipe" | "launchShellPartial" | "launchCrossTitle" | "launchCross" |
-  "registryIntegrity" | "dependencyLock" | "dependencyCoverage" | "dependencyArchive" | "dependencyPartial"
+  "registryIntegrity" | "dependencyLock" | "dependencyCoverage" | "dependencyArchive" | "dependencyPartial" |
+  "clipboardTitle" | "clipboardOverwrite" | "webLimit" | "webScriptUnsupported" | "webScriptParse" | "webTreeTruncated"
 >;
 
 type Finding = {
-  phase: "Editor" | "Install" | "Container" | "Run" | "Dependency";
+  phase: "Editor" | "Install" | "Container" | "Run" | "Dependency" | "Web";
   title: string | RuleMessage;
   path: string;
   line?: number;

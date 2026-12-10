@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fetchRepository } from "../src/lib/github";
+import { fetchRepository, readWebSources } from "../src/lib/github";
 import { ScanError } from "../src/lib/scan-message";
 
 const sha = "a".repeat(40);
@@ -131,3 +131,30 @@ for (const host of ["gitlab.com", "bitbucket.org", "gitee.com"] as const) {
       : host === "gitee.com" ? base + "/raw/" + path + "?ref=" + sha : base + "/src/" + sha + "/" + path));
   });
 }
+
+test("web discovery uses the pinned tree and permits a saved bundle larger than a config file", async (t) => {
+  const calls: string[] = [];
+  const bundle = "assets/test.js.download";
+  const bundleText = " ".repeat(300 * 1024) + "void 0;";
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push(url);
+    assert.equal(init.redirect, "error");
+    if (url === `${api}/git/trees/${sha}?recursive=1`) {
+      return Response.json({ truncated: false, tree: [
+        { path: bundle, type: "blob", mode: "100644", size: bundleText.length },
+        { path: "large.js", type: "blob", mode: "100644", size: 2 * 1024 * 1024 },
+        { path: "link.js", type: "blob", mode: "120000", size: 8 },
+      ] });
+    }
+    if (url === `${raw}/${bundle}`) return new Response(bundleText);
+    assert.fail(`Unexpected request: ${url}`);
+  });
+
+  const result = await readWebSources({ host: "github.com", name: repo, sha });
+  assert.equal(result.status, "read");
+  assert.deepEqual(await result.read(bundle), { status: "read", text: bundleText });
+  assert.deepEqual(await result.read("link.js"), { status: "unavailable", reason: { key: "webFileUnsupported" } });
+  assert.deepEqual(await result.read("large.js"), { status: "unavailable", reason: { key: "sizeLimit", values: { kilobytes: 1024 } } });
+  assert.deepEqual(await result.read("../outside.js"), { status: "missing" });
+  assert.deepEqual(calls, [`${api}/git/trees/${sha}?recursive=1`, `${raw}/${bundle}`]);
+});

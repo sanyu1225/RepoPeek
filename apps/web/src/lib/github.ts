@@ -96,10 +96,11 @@ async function request(url: string, scanSignal?: AbortSignal): Promise<Response>
   }
 }
 
-async function readText(response: Response): Promise<string> {
-  if (Number(response.headers.get("content-length")) > maxResponseBytes) {
+async function readText(response: Response, maxBytes = maxResponseBytes): Promise<string> {
+  const limitError = { key: "sizeLimit", values: { kilobytes: maxBytes / 1024 } } as const;
+  if (Number(response.headers.get("content-length")) > maxBytes) {
     void response.body?.cancel().catch(() => {});
-    throw new ScanError({ key: "sizeLimit" });
+    throw new ScanError(limitError);
   }
 
   const reader = response.body?.getReader();
@@ -122,8 +123,8 @@ async function readText(response: Response): Promise<string> {
 
       bytesRead += value.byteLength;
 
-      if (bytesRead > maxResponseBytes) {
-        throw new ScanError({ key: "sizeLimit" });
+      if (bytesRead > maxBytes) {
+        throw new ScanError(limitError);
       }
 
       text += decoder.decode(value, { stream: true });
@@ -260,7 +261,7 @@ export function evidenceUrl(host: Host, name: string, sha: string, path?: string
   return `https://${host}/${name}/${view}/${sha}${suffix}${anchor}`;
 }
 
-async function readConfiguration(host: Host, name: string, sha: string, path: string, signal?: AbortSignal): Promise<RepositoryFile> {
+async function readConfiguration(host: Host, name: string, sha: string, path: string, signal?: AbortSignal, maxBytes?: number): Promise<RepositoryFile> {
   try {
     const response = await request(fileUrl(host, name, sha, path), signal);
 
@@ -273,7 +274,7 @@ async function readConfiguration(host: Host, name: string, sha: string, path: st
       return { status: "unavailable", reason: requestFailure(response) };
     }
 
-    return { status: "read", text: await readText(response) };
+    return { status: "read", text: await readText(response, maxBytes) };
   } catch (error) {
     return {
       status: "unavailable",
@@ -285,6 +286,64 @@ async function readConfiguration(host: Host, name: string, sha: string, path: st
 export function launchSourceReader(name: string, sha: string, host: Host = "github.com") {
   const signal = AbortSignal.timeout(requestTimeoutMs);
   return (path: string) => readConfiguration(host, name, sha, path, signal);
+}
+
+const webFileBytes = 1024 * 1024;
+
+export async function readWebSources({ host, name, sha }: Pick<Repository, "host" | "name" | "sha">) {
+  if (host !== "github.com") return { status: "unavailable", reason: { key: "webHostUnsupported" } } as const;
+
+  try {
+    const response = await request(`https://api.github.com/repos/${name}/git/trees/${sha}?recursive=1`);
+    if (!response.ok) {
+      cancelBody(response);
+      throw new ScanError(requestFailure(response));
+    }
+    const data: unknown = JSON.parse(await readText(response, 4 * webFileBytes));
+    if (!data || typeof data !== "object" || !("tree" in data) || !Array.isArray(data.tree) ||
+        !("truncated" in data) || typeof data.truncated !== "boolean") {
+      throw new ScanError({ key: "webTreeUnreadable" });
+    }
+
+    const regularFiles = new Map<string, number>();
+    const otherPaths = new Set<string>();
+    for (const entry of data.tree) {
+      if (!entry || typeof entry.path !== "string" ||
+          /[\\\u0000-\u001f\u007f\ud800-\udfff]/u.test(entry.path) ||
+          entry.path.split("/").some((part: string) => !part || part === "." || part === "..")) {
+        throw new ScanError({ key: "webTreeUnreadable" });
+      }
+      if (entry.type === "blob" && (entry.mode === "100644" || entry.mode === "100755")) {
+        if (!Number.isSafeInteger(entry.size) || entry.size < 0) throw new ScanError({ key: "webTreeUnreadable" });
+        regularFiles.set(entry.path, entry.size);
+      } else {
+        otherPaths.add(entry.path);
+      }
+    }
+
+    const { truncated } = data;
+    const signal = AbortSignal.timeout(requestTimeoutMs);
+    return {
+      status: "read" as const,
+      paths: [...regularFiles.keys(), ...otherPaths],
+      truncated,
+      read: (path: string): Promise<RepositoryFile> => {
+        const size = regularFiles.get(path);
+        if (size === undefined) {
+          if (otherPaths.has(path)) return Promise.resolve({ status: "unavailable", reason: { key: "webFileUnsupported" } });
+          if (truncated) return Promise.resolve({ status: "unavailable", reason: { key: "webTreeTruncated" } });
+          return Promise.resolve({ status: "missing" });
+        }
+        if (size > webFileBytes) {
+          return Promise.resolve({ status: "unavailable", reason: { key: "sizeLimit", values: { kilobytes: webFileBytes / 1024 } } });
+        }
+        return readConfiguration(host, name, sha, path, signal, webFileBytes);
+      },
+    };
+  } catch (error) {
+    const reason: ScanMessage = error instanceof ScanError ? error.localized : { key: "webTreeUnreadable" };
+    return { status: "unavailable", reason } as const;
+  }
 }
 
 export async function resolveRepository(input: string) {
