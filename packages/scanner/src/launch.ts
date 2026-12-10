@@ -19,7 +19,7 @@ type Evidence = { path: string; line: number; chain: string[] };
 type Trace = {
   phase: ScriptPhase;
   chain: string[];
-  signals: { network?: Evidence; evaluation?: Evidence; subprocess?: Evidence };
+  signals: { network?: Evidence; evaluation?: Evidence; subprocess?: Evidence; processCalls?: (Evidence & { api: ProcessApi })[] };
 };
 
 function isNode(value: unknown): value is SyntaxNode {
@@ -37,7 +37,9 @@ function stringLiteral(value: unknown) {
     : undefined;
 }
 
-type Binding = "module" | "method" | "local";
+type ProcessApi = "spawn" | "exec";
+type ModuleKind = "http" | "child_process";
+type Binding = ModuleKind | ProcessApi | "method" | "local";
 type Scope = { parent?: Scope; bindings: Map<string, Binding>; functionScope?: boolean };
 
 function lookup(scope: Scope | undefined, name: unknown): Binding | undefined {
@@ -59,24 +61,28 @@ function bind(scope: Scope, pattern: unknown, kind: Binding = "local") {
     for (const prop of pattern.properties) if (isNode(prop)) bind(scope, prop.value ?? prop.argument);
 }
 
-function httpModule(value: unknown) {
-  return typeof value === "string" && /^(?:node:)?https?$/.test(value);
+function builtinModule(value: unknown): ModuleKind | undefined {
+  if (typeof value !== "string") return;
+  if (/^(?:node:)?https?$/.test(value)) return "http";
+  if (/^(?:node:)?child_process$/.test(value)) return "child_process";
 }
 
-function httpRequire(node: unknown, scope: Scope) {
-  return isNode(node) && node.type === "CallExpression" && identifier(node.callee, "require") &&
-    !lookup(scope, "require") && Array.isArray(node.arguments) && httpModule(stringLiteral(node.arguments[0]));
+function requiredModule(node: unknown, scope: Scope) {
+  if (isNode(node) && node.type === "CallExpression" && identifier(node.callee, "require") &&
+      !lookup(scope, "require") && Array.isArray(node.arguments)) return builtinModule(stringLiteral(node.arguments[0]));
 }
 
-function method(node: unknown, computed: unknown) {
+function memberBinding(module: Binding | undefined, node: unknown, computed: unknown): Binding | undefined {
   const name = !computed && isNode(node) ? node.name ?? stringLiteral(node) : stringLiteral(node);
-  return name === "get" || name === "request";
+  if (module === "http" && (name === "get" || name === "request")) return "method";
+  if (module === "child_process" && (name === "spawn" || name === "exec")) return name;
 }
 
-function httpMember(node: unknown, scope: Scope) {
-  if (!isNode(node) || node.type !== "MemberExpression" || !method(node.property, node.computed)) return false;
-  return httpRequire(node.object, scope) || (isNode(node.object) && node.object.type === "Identifier" &&
-    lookup(scope, node.object.name) === "module");
+function resolveMember(node: unknown, scope: Scope) {
+  if (!isNode(node) || node.type !== "MemberExpression") return;
+  const module = isNode(node.object) && node.object.type === "Identifier" ?
+    lookup(scope, node.object.name) : requiredModule(node.object, scope);
+  return memberBinding(module, node.property, node.computed);
 }
 
 export function inspectSource(text: string, path: string) {
@@ -101,6 +107,7 @@ export function inspectSource(text: string, path: string) {
   let network: number | undefined;
   let evaluation: number | undefined;
   let subprocess: number | undefined;
+  const processCalls = new Map<ProcessApi, number>();
   const scopeRoot: Scope = { bindings: new Map(), functionScope: true };
   const calls: { node: SyntaxNode; scope: Scope }[] = [];
   const declarations: { node: SyntaxNode; scope: Scope; target: Scope }[] = [];
@@ -128,9 +135,9 @@ export function inspectSource(text: string, path: string) {
     }
     if (node.type === "ImportDeclaration" && Array.isArray(node.specifiers)) {
       for (const spec of node.specifiers) if (isNode(spec)) {
-        const builtin = httpModule(stringLiteral(node.source)) && node.importKind !== "type" && spec.importKind !== "type";
+        const builtin = node.importKind !== "type" && spec.importKind !== "type" ? builtinModule(stringLiteral(node.source)) : undefined;
         const namespace = spec.type !== "ImportSpecifier" || identifier(spec.imported, "default");
-        bind(scope, spec.local, builtin && namespace ? "module" : builtin && method(spec.imported, false) ? "method" : "local");
+        bind(scope, spec.local, namespace ? builtin : memberBinding(builtin, spec.imported, false));
       }
     }
     const call = node.type === "CallExpression";
@@ -142,7 +149,7 @@ export function inspectSource(text: string, path: string) {
       if (specifier?.startsWith(".") && node.importKind !== "type" && node.exportKind !== "type") {
         imports.push({ specifier, commonJS });
       }
-      if (specifier === "child_process" || specifier === "node:child_process") {
+      if (!commonJS && node.importKind !== "type" && node.exportKind !== "type" && builtinModule(specifier) === "child_process") {
         subprocess = Math.min(subprocess ?? Infinity, node.loc?.start.line ?? Infinity);
       }
       if (specifier === undefined && (commonJS || node.type === "ImportExpression")) dynamic = true;
@@ -161,22 +168,27 @@ export function inspectSource(text: string, path: string) {
     }
   }
   for (const { node, scope, target } of declarations) {
-    if (!httpRequire(node.init, scope)) continue;
+    const module = requiredModule(node.init, scope);
+    if (!module) continue;
     if (isNode(node.id) && node.id.type === "ObjectPattern" && Array.isArray(node.id.properties)) {
       for (const prop of node.id.properties) {
-        if (isNode(prop) && method(prop.key, prop.computed)) bind(target, prop.value, "method");
+        if (isNode(prop)) bind(target, prop.value, memberBinding(module, prop.key, prop.computed));
       }
-    } else bind(target, node.id, "module");
+    } else bind(target, node.id, module);
   }
   for (const { node, scope, target } of declarations) {
-    if (httpMember(node.init, scope)) bind(target, node.id, "method");
+    const binding = resolveMember(node.init, scope);
+    if (binding) bind(target, node.id, binding);
   }
   for (const { node, scope } of calls) {
     const callee = node.callee;
-    if (httpMember(callee, scope) || (isNode(callee) && callee.type === "Identifier" && lookup(scope, callee.name) === "method"))
-      network = Math.min(network ?? Infinity, node.loc?.start.line ?? Infinity);
+    const line = node.loc?.start.line ?? Infinity;
+    if (requiredModule(node, scope) === "child_process") subprocess = Math.min(subprocess ?? Infinity, line);
+    const binding = isNode(callee) && callee.type === "Identifier" ? lookup(scope, callee.name) : resolveMember(callee, scope);
+    if (binding === "method") network = Math.min(network ?? Infinity, line);
+    if (binding === "spawn" || binding === "exec") processCalls.set(binding, Math.min(processCalls.get(binding) ?? Infinity, line));
   }
-  return { imports, dynamic, network, evaluation, subprocess };
+  return { imports, dynamic, network, evaluation, subprocess, processCalls };
 }
 
 function localPath(specifier: string, importer = "") {
@@ -326,13 +338,22 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
       if (source.network !== undefined) signals.network ??= { path: candidate, line: source.network, chain: evidenceChain };
       if (source.evaluation !== undefined) signals.evaluation ??= { path: candidate, line: source.evaluation, chain: evidenceChain };
       if (source.subprocess !== undefined) signals.subprocess ??= { path: candidate, line: source.subprocess, chain: evidenceChain };
+      for (const [api, line] of source.processCalls) {
+        const evidence = signals.processCalls ??= [];
+        if (!evidence.some(item => item.path === candidate && item.api === api))
+          evidence.push({ path: candidate, line, chain: evidenceChain, api });
+      }
       if (!recorded[phase].has(candidate)) {
         recorded[phase].add(candidate);
         if (source.network !== undefined && source.evaluation !== undefined) report.findings.push({
           phase, path: candidate, line: source.evaluation, chain: evidenceChain,
           title: { key: "launchEvalTitle" }, detail: { key: "launchEval" },
         });
-        if (source.network !== undefined && source.subprocess !== undefined) report.findings.push({
+        if (source.network !== undefined) for (const [api, line] of source.processCalls) {
+          report.findings.push({ phase, path: candidate, line, chain: evidenceChain,
+            title: { key: "processCallTitle", values: { api } }, detail: { key: "processCall" } });
+        }
+        if (source.network !== undefined && !source.processCalls.size && source.subprocess !== undefined) report.findings.push({
           phase, path: candidate, line: source.subprocess, chain: evidenceChain,
           title: { key: "launchProcessTitle" }, detail: { key: "launchProcess" },
         });
@@ -447,15 +468,16 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
     await run(name, { phase, chain, signals });
     const network = signals.network;
     if (!network) return;
-    for (const execution of [signals.evaluation, signals.subprocess]) {
+    for (const execution of [signals.evaluation, ...(signals.processCalls?.length ? signals.processCalls : [signals.subprocess])]) {
       if (!execution || network.path === execution.path) continue;
-      const key = `${phase}:${network.path}:${execution.path}:${execution.line}`;
+      const api = "api" in execution ? String(execution.api) : undefined;
+      const key = `${phase}:${network.path}:${execution.path}:${execution.line}:${api ?? ""}`;
       if (crossFile.has(key)) continue;
       crossFile.add(key);
       report.findings.push({
         phase, path: execution.path, line: execution.line, chain: execution.chain,
-        title: { key: "launchCrossTitle" },
-        detail: { key: "launchCross", values: { network: `${network.path}:${network.line}` } },
+        title: api ? { key: "processCallTitle", values: { api } } : { key: execution === signals.subprocess ? "launchProcessTitle" : "launchCrossTitle" },
+        detail: { key: api ? "processCrossCall" : execution === signals.subprocess ? "processCrossImport" : "launchCross", values: { network: `${network.path}:${network.line}` } },
       });
     }
   }

@@ -100,9 +100,13 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
       const source = inspectSource(file.text, file.path);
       if (!source) { partial = true; continue; }
       if (source.network === undefined) continue;
+      for (const [api, line] of source.processCalls) {
+        report.findings.push({ phase: "Dependency", path: file.path, line, dependency,
+          title: { key: "processCallTitle", values: { api } }, detail: { key: "processCall" } });
+      }
       for (const [line, title, detail] of [
         [source.evaluation, "launchEvalTitle", "launchEval"],
-        [source.subprocess, "launchProcessTitle", "launchProcess"],
+        [source.processCalls.size ? undefined : source.subprocess, "launchProcessTitle", "launchProcess"],
       ] as const) {
         if (line === undefined) continue;
         report.findings.push({

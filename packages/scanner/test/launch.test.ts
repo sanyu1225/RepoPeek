@@ -128,7 +128,7 @@ test("traces supported shell segments and correlates signals across files in one
   assert.ok(result.checks.some(check => check.path === "fallback.js" && check.status === "checked"));
   assert.ok(result.checks.some(check => check.reason?.key === "launchShellPartial"));
   assert.deepEqual(result.findings.map(({ path, line, detail }) => ({ path, line, detail })), [
-    { path: "src/child.js", line: 1, detail: { key: "launchCross", values: { network: "src/net.js:1" } } },
+    { path: "src/child.js", line: 1, detail: { key: "processCrossImport", values: { network: "src/net.js:1" } } },
   ]);
 });
 
@@ -175,4 +175,29 @@ test("ignores unrelated, unused, type-only and shadowed HTTP names", () => {
     'function demo(require) { require("https").request(); }',
     'import type { get } from "http";',
   ]) assert.equal(inspectSource(text, "sample.ts")?.network, undefined);
+});
+
+test("distinguishes process call sites from imports and local lookalikes", async () => {
+  for (const api of ["spawn", "exec"] as const) {
+    for (const [declaration, expression] of [
+      [`import { ${api} as run } from "node:child_process";`, "run()"],
+      ['import * as cp from "child_process";', `cp.${api}()`],
+      [`const { ${api}: run } = require("child_process");`, "run()"],
+      ["", `require("node:child_process").${api}()`],
+    ]) {
+      const { report } = launch({ start: "node entry.js" }, {
+        "entry.js": [declaration, 'fetch("/fixture");', expression].join("\n"),
+      });
+      const findings = (await report).findings;
+      assert.equal(findings.length, 1);
+      assert.equal(findings[0].line, 3);
+      assert.deepEqual(findings[0].title, { key: "processCallTitle", values: { api } });
+    }
+  }
+  for (const text of [
+    'import { exec } from "child_process"; const saved = exec;',
+    'import { exec } from "child_process"; function f(exec) { exec(); }',
+    'const cp = require("./helper"); cp.spawn();',
+    'function f(require) { require("child_process").spawn(); }',
+  ]) assert.equal(inspectSource(text, "sample.js")?.processCalls.size, 0);
 });

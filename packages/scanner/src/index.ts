@@ -16,6 +16,7 @@ type RuleMessage = ScanMessage<
   "launchLimit" | "launchFrameworkCoverage" | "launchUnsupported" | "launchParse" | "launchDynamic" | "launchMissing" |
   "launchEvalTitle" | "launchEval" | "launchProcessTitle" | "launchProcess" |
   "terminalProfileTitle" | "terminalProfileCommand" | "terminalDefaultCommand" |
+  "processCallTitle" | "processCall" | "processCrossCall" | "processCrossImport" |
   "launchShellPartial" | "launchCrossTitle" | "launchCross" |
   "dependencyLock" | "dependencyCoverage" | "dependencyArchive" | "dependencyPartial"
 >;
