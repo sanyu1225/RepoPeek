@@ -412,6 +412,68 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
     }
   }
 
+  async function visitShell(path: string, trace: Trace, directory: string) {
+    if (trace.chain.includes(path) || trace.chain.length > maxDepth) {
+      incomplete(path, { key: "launchLimit" });
+      return;
+    }
+    const visitKey = JSON.stringify(["shell", trace.phase, trace.chain.slice(0, 2), directory, path]);
+    if (traversed.has(visitKey)) return;
+    traversed.add(visitKey);
+    const file = await readCached(path, trace.phase);
+    if (!file) return;
+    if (file.status === "missing") {
+      incomplete(path, { key: "launchMissing" });
+      return;
+    }
+    if (file.status === "unavailable") {
+      incomplete(path, file.reason);
+      return;
+    }
+    inspected.add(path);
+    const chain = [...trace.chain, path];
+    const lines = file.text.split(/\r?\n/);
+    for (const [index, raw] of lines.entries()) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#")) continue;
+      // Only inspect complete literal commands. Do not interpret shell data or substitutions.
+      const tokenPattern = /[ \t]+|"[^"$`\\]*"|'[^']*'|[^\s"'$`\\;&|<>(){}#]+|\|/gy;
+      const tokens: string[] = [];
+      let end = 0;
+      for (const match of line.matchAll(tokenPattern)) {
+        end = match.index + match[0].length;
+        if (match[0].trim()) tokens.push(match[0]);
+      }
+      if (end !== line.length || !tokens.length) {
+        incomplete(path, { key: "launchShellPartial" });
+        break;
+      }
+      const words = tokens.map(token => /^["']/.test(token) ? token.slice(1, -1) : token);
+      const command = words[0];
+      const pipe = tokens.indexOf("|");
+      if ((command === "curl" || command === "wget") && pipe > 0 &&
+          pipe === tokens.lastIndexOf("|") && /^(?:sh|bash|\/bin\/(?:ba)?sh)$/.test(words[pipe + 1] ?? "")) {
+        report.findings.push({ phase: trace.phase, path, line: index + 1, chain,
+          title: { key: "shellPipeTitle" }, detail: { key: "shellPipe" } });
+        continue;
+      }
+      if (pipe === -1 && ["sh", "bash", "/bin/sh", "/bin/bash", "node"].includes(command) &&
+          words[1] && !words[1].startsWith("-")) {
+        const target = localPath(words[1], directory + "_");
+        if (target) {
+          const nested = { ...trace, chain };
+          if (command === "node") await visit(target, nested, 0, true);
+          else await visitShell(target, nested, directory);
+          continue;
+        }
+      }
+      if (pipe === -1 && ["echo", "printf", "true", ":"].includes(command)) continue;
+      if (/^set -[eux]+$/.test(line)) continue;
+      incomplete(path, { key: "launchShellPartial" });
+      break;
+    }
+  }
+
   async function run(name: string, { phase, chain, signals }: Trace, directory = "") {
     const label = `npm run ${name}`;
     if (chain.includes(label) || chain.length > maxDepth) {
@@ -439,6 +501,14 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
       const alias = /^npm\s+run(?:-script)?\s+([\w:.-]+)$/.exec(command);
       if (alias && !cwd) {
         await run(alias[1], trace, cwd);
+        continue;
+      }
+      const shell = /^(?:\/bin\/)?(?:ba)?sh\s+(?:"([^"]+)"|'([^']+)'|([\w./-]+))(?:\s+[\w./-]+)*$/.exec(command);
+      if (shell) {
+        const entry = shell[1] ?? shell[2] ?? shell[3];
+        const target = !entry.startsWith("-") && resolve(entry);
+        if (target) await visitShell(target, trace, cwd);
+        else incomplete(label, { key: "launchUnsupported" });
         continue;
       }
       const vite = /^vite(?:\s+(?:dev|serve))?(?:\s+([\w./-]+))?(?:\s+(?:--config|-c)(?:=|\s+)([\w./-]+))?$/.exec(command);

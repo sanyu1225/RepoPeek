@@ -86,6 +86,8 @@
     "terminalProfileCommand": "This profile passes {flag}, a command-execution option. It may run a command when this profile opens.",
     "terminalDefaultCommand": "The workspace selects this profile as the default. Its {flag} option may run a command when a default terminal opens.",
     "launchFrameworkCoverage": "Framework conventions were inspected. Custom entries, plugin behavior and generated routes are outside this trace.",
+    "shellPipeTitle": "Download piped into a shell",
+    "shellPipe": "This command pipes a download tool’s output to a shell interpreter. Review the source before running the script.",
     "launchShellPartial": "A supported part of this shell script was traced. Shell execution order, expansions or other commands remain unverified.",
     "launchCrossTitle": "Network and execution signals in different files",
     "launchCross": "A file in this trace makes a network request at {network}. Another file exposes an execution-related API. Review whether the code connects them.",

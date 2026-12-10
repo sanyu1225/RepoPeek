@@ -55,7 +55,7 @@ async function parseArchive(bytes: Uint8Array): Promise<PackageFiles> {
     if (!Number.isSafeInteger(size) || start + size > bytes.length) throw new Error("Truncated archive");
 
     const isFile = type === "" || type === "0";
-    const isSource = /\.(?:[cm]?[jt]s|[jt]sx)$/.test(pathname);
+    const isSource = /\.(?:[cm]?[jt]s|[jt]sx|sh|bash)$/.test(pathname);
     if (isFile && pathname === "package/package.json" && size <= sourceLimit) {
       manifest = bytes.subarray(start, start + size);
     } else if (isFile && isSource) {
@@ -91,6 +91,7 @@ async function parseArchive(bytes: Uint8Array): Promise<PackageFiles> {
   } catch { partial = true; }
   for (const path of sources.keys()) {
     if (traced.has(path)) continue;
+    if (/\.(?:ba)?sh$/.test(path)) { partial = true; continue; }
     if (files.length + traced.size >= fileLimit) { partial = true; break; }
     try { files.push({ path, text: decoder.decode(sources.get(path)!) }); }
     catch { partial = true; }
