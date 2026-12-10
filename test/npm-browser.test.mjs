@@ -31,8 +31,14 @@ function archive(entries) {
 
 const tarball = archive([
   ...Array.from({ length: 16 }, (_, i) => [`filler-${i}.js`, "export default 1"]),
-  ...hooks.map(hook => [`${hook}.js`, 'import "node:child_process";\nexport const sample = () => fetch("/fixture");']),
-  ["package.json", JSON.stringify({ scripts: Object.fromEntries(hooks.map(h => [h, `node ./${h}.js`])) })],
+  ...hooks.slice(0, 2).map(hook => [`${hook}.js`, 'import "node:child_process";\nexport const sample = () => fetch("/fixture");']),
+  ["postinstall.js", 'import "./scripts/network.js";\nrequire("./scripts/setup.cjs");'],
+  ["scripts/network.js", 'export const sample = () => fetch("/fixture");'],
+  ["scripts/setup.cjs", 'require("node:child_process");'],
+  ["package.json", JSON.stringify({ scripts: {
+    preinstall: "node preinstall.js", install: "node install.js",
+    postinstall: "npm run setup", setup: "node postinstall.js",
+  } })],
 ]);
 
 test("browser verifies the locked archive and reports late install entries", async t => {
@@ -90,7 +96,11 @@ test("browser verifies the locked archive and reports late install entries", asy
         if (valid) {
           assert.match(coverage, /Only part of this package archive/);
           assert.equal(links.length, 3);
-          for (const hook of hooks) assert.ok(links.some(text => text.endsWith(hook + ".js:1")));
+          for (const hook of hooks.slice(0, 2)) assert.ok(links.some(text => text.endsWith(hook + ".js:1")));
+          const row = await page.$eval(".findings", el => [...el.querySelectorAll("li")].find(
+            li => li.textContent.includes("scripts/setup.cjs:1"))?.textContent);
+          assert.match(row, /npm run postinstall → npm run setup → postinstall.js → scripts\/setup.cjs/);
+          assert.match(row, /scripts\/network.js:1/);
         } else {
           assert.match(coverage, /Could not read or verify the pinned npm archive/);
           assert.deepEqual(links, []);

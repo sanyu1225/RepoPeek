@@ -2,7 +2,7 @@ import { inspectSource } from "./launch";
 import type { FileResult, ScanMessage, ScanReport } from "./index";
 
 export type LockedPackage = { name: string; version: string; integrity: string };
-export type PackageFiles = { files: { path: string; text: string }[]; partial: boolean };
+export type PackageFiles = { files: { path: string; text: string }[]; partial: boolean; trace?: ScanReport<{ key: "dependencyPartial" }> };
 const packageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const packageVersion = /^\d+\.\d+\.\d+(?:-[a-z\d.-]+)?(?:\+[a-z\d.-]+)?$/i;
 
@@ -86,6 +86,16 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
       continue;
     }
     let partial = result.partial;
+    if (result.trace) {
+      for (const finding of result.trace.findings) {
+        report.findings.push({ ...finding, phase: "Dependency", dependency });
+      }
+      for (const check of result.trace.checks) {
+        if (check.status === "checked") continue;
+        partial = true;
+        report.checks.push({ ...check, path: `${label}/${check.path}` });
+      }
+    }
     for (const file of result.files) {
       const source = inspectSource(file.text, file.path);
       if (!source) { partial = true; continue; }

@@ -157,6 +157,7 @@ export function shellCommands(script: string) {
 export async function analyzeLaunch<Reason extends ScanMessage>(
   manifest: FileResult<Reason> | undefined,
   read: (path: string) => Promise<FileResult<Reason>>,
+  scope: "repository" | "installed-package" = "repository",
 ): Promise<ScanReport<Reason>> {
   const report: ScanReport<Reason> = { findings: [], checks: [] };
   if (manifest?.status !== "read") return report;
@@ -372,15 +373,17 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
   }
 
   const crossFile = new Set<string>();
-  for (const hook of installHooks) {
+  for (const hook of scope === "installed-package" ? ["preinstall", "install", "postinstall"] : installHooks) {
     if (entries.has(hook)) await traceScript(hook, "Install", ["npm install"]);
   }
-  // Check common launch entries first so large script lists don't exhaust the budget ahead of them.
-  const names = [...new Set(["start", "dev", "test", "build", ...entries.keys()])]
-    .filter(name => entries.has(name) && !installation.has(name));
-  for (const name of names.slice(0, maxScripts)) await traceScript(name, "Run", []);
-  if (!entries.has("start")) await visit("server.js", { phase: "Run", chain: ["npm start"], signals: {} }, 0, false, true);
-  if (names.length > maxScripts) incomplete("package.json", { key: "launchLimit" });
+  if (scope === "repository") {
+    // Check common launch entries first so large script lists don't exhaust the budget ahead of them.
+    const names = [...new Set(["start", "dev", "test", "build", ...entries.keys()])]
+      .filter(name => entries.has(name) && !installation.has(name));
+    for (const name of names.slice(0, maxScripts)) await traceScript(name, "Run", []);
+    if (!entries.has("start")) await visit("server.js", { phase: "Run", chain: ["npm start"], signals: {} }, 0, false, true);
+    if (names.length > maxScripts) incomplete("package.json", { key: "launchLimit" });
+  }
   for (const path of inspected) if (!problems.has(path)) report.checks.push({ path, status: "checked" });
   report.checks.push(...problems.values());
   return report;

@@ -1,4 +1,4 @@
-import { shellCommands } from "@repopeek/scanner/launch";
+import { analyzeLaunch } from "@repopeek/scanner/launch";
 import type { LockedPackage, PackageFiles } from "@repopeek/scanner/dependencies";
 
 const compressedLimit = 1_500_000;
@@ -31,7 +31,7 @@ async function readBytes(stream: ReadableStream<Uint8Array>, limit: number): Pro
   return joined;
 }
 
-function parseArchive(bytes: Uint8Array): PackageFiles {
+async function parseArchive(bytes: Uint8Array): Promise<PackageFiles> {
   const files: PackageFiles["files"] = [];
   const sources = new Map<string, Uint8Array>();
   let manifest: Uint8Array | undefined;
@@ -70,27 +70,32 @@ function parseArchive(bytes: Uint8Array): PackageFiles {
     }
     offset = start + Math.ceil(size / 512) * 512;
   }
-  const priority = new Set<string>();
+  const traced = new Set<string>();
+  let trace: PackageFiles["trace"];
   try {
-    const scripts = JSON.parse(decoder.decode(manifest)).scripts ?? {};
-    for (const hook of ["preinstall", "install", "postinstall"]) {
-      if (!Object.hasOwn(scripts, hook)) continue;
-      const { commands, partial: limited } = shellCommands(scripts[hook]);
-      if (limited || !commands.length) partial = true;
-      for (const command of commands) {
-        const match = /^node\s+(?:"([^"]+)"|'([^']+)'|([\w./-]+))(?:\s+[\w./-]+)*$/.exec(command);
-        const path = (match?.[1] ?? match?.[2] ?? match?.[3])?.replace(/^\.\//, "");
-        if (path && sources.has(path)) priority.add(path);
-        else partial = true;
-      }
+    const text = decoder.decode(manifest);
+    const config = JSON.parse(text);
+    if (!config || typeof config !== "object" || Array.isArray(config) ||
+        config.scripts !== undefined && (!config.scripts || typeof config.scripts !== "object" || Array.isArray(config.scripts))) {
+      partial = true;
+    } else {
+      trace = await analyzeLaunch<{ key: "dependencyPartial" }>({ status: "read", text }, async path => {
+        const bytes = sources.get(path);
+        if (!bytes) return { status: "missing" };
+        if (traced.size >= fileLimit) return { status: "unavailable", reason: { key: "dependencyPartial" } };
+        traced.add(path);
+        try { return { status: "read", text: decoder.decode(bytes) }; }
+        catch { return { status: "unavailable", reason: { key: "dependencyPartial" } }; }
+      }, "installed-package");
     }
   } catch { partial = true; }
-  for (const path of new Set([...priority, ...sources.keys()])) {
-    if (files.length >= fileLimit) { partial = true; break; }
+  for (const path of sources.keys()) {
+    if (traced.has(path)) continue;
+    if (files.length + traced.size >= fileLimit) { partial = true; break; }
     try { files.push({ path, text: decoder.decode(sources.get(path)!) }); }
     catch { partial = true; }
   }
-  return { files, partial };
+  return { files, partial, trace };
 }
 
 export async function readNpmPackage(dependency: LockedPackage): Promise<PackageFiles | undefined> {
