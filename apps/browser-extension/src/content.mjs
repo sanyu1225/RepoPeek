@@ -1,0 +1,56 @@
+import { repositoryTarget } from "../extension/target.mjs";
+
+const zh = /^zh/i.test(chrome.i18n.getUILanguage());
+const labels = {
+  shellPipe: zh ? "下載工具的輸出被傳給 Shell" : "Download output is piped into a shell",
+  launchEval: zh ? "網路請求與動態程式碼執行出現在同一個檔案" : "Network access and dynamic code evaluation in one file",
+  processCall: zh ? "網路請求與子程序呼叫出現在同一個檔案" : "Network access and a subprocess call in one file",
+  processCrossCall: zh ? "同一啟動流程包含網路請求與子程序呼叫" : "Network access and a subprocess call in the same launch trace",
+};
+let current;
+let banner;
+let generation = 0;
+let enabled = false;
+
+async function refresh() {
+  const url = enabled && repositoryTarget(location.href)?.url;
+  if (url === current) return;
+  current = url;
+  const revision = ++generation;
+  banner?.remove();
+  if (!url) return;
+  const result = await chrome.runtime.sendMessage("check-repository").catch(() => null);
+  if (!result || revision !== generation || repositoryTarget(location.href)?.url !== url) return;
+  banner = document.createElement("aside");
+  const root = banner.attachShadow({ mode: "closed" });
+  const panel = document.createElement("section");
+  panel.setAttribute("role", "alert");
+  panel.style.cssText = "position:fixed;bottom:16px;right:16px;max-width:min(370px,85vw);z-index:2147483647;background:#16231f;color:#fff;border:2px solid #f4bc68;border-radius:10px;padding:16px;font:15px/1.5 system-ui;box-shadow:0 4px 20px #0005;overflow-wrap:anywhere";
+  const title = document.createElement("strong");
+  title.textContent = zh ? "RepoPeek 發現可疑指令" : "RepoPeek found a suspicious command";
+  const details = document.createElement("p");
+  details.textContent = labels[result.rule] + " · " + result.path + (result.line ? ":" + result.line : "");
+  const link = document.createElement("a");
+  link.href = result.report;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.style.color = "#90ecc3";
+  link.textContent = zh ? "查看此 commit 的掃描頁" : "Review this commit in RepoPeek";
+  const close = document.createElement("button");
+  close.style.marginInlineStart = "12px";
+  close.textContent = zh ? "關閉" : "Dismiss";
+  close.onclick = () => banner.remove();
+  panel.append(title, details, link, close);
+  root.append(panel);
+  document.body.append(banner);
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.autoScan) {
+    enabled = changes.autoScan.newValue === true;
+    refresh();
+  }
+});
+chrome.storage.local.get({ autoScan: false }).then(state => { enabled = state.autoScan; refresh(); });
+window.navigation?.addEventListener("currententrychange", refresh);
+document.addEventListener("turbo:load", refresh);

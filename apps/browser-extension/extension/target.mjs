@@ -1,4 +1,4 @@
-const previewOrigin = "http://127.0.0.1:3477";
+const scannerOrigin = "https://repopeek.dev";
 const nonRepositoryOwners = new Set([
   "apps", "collections", "features", "marketplace", "orgs", "settings",
   "sponsors", "topics", "users",
@@ -33,7 +33,7 @@ export function repositoryTarget(tabUrl) {
 
 export function scannerUrl(target, language) {
   const chinese = /^zh(?:-|$)/i.test(language ?? "");
-  const url = new URL(chinese ? "/zh-TW/" : "/", previewOrigin);
+  const url = new URL(chinese ? "/zh-TW/" : "/", scannerOrigin);
   url.hash = new URLSearchParams({ repo: target.url }).toString();
   return url.href;
 }

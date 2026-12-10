@@ -1,13 +1,38 @@
 {
   "manifest_version": 3,
   "name": "RepoPeek",
-  "version": "0.1.0",
-  "description": "Open a public GitHub repository in RepoPeek for a pre-clone scan.",
-  "permissions": ["activeTab"],
+  "version": "0.2.0",
+  "description": "Check GitHub repositories before cloning, with optional on-page warnings for suspicious launch commands.",
+  "permissions": [
+    "activeTab",
+    "storage"
+  ],
   "action": {
     "default_title": "RepoPeek",
     "default_popup": "popup.html",
-    "default_icon": { "32": "icon-32.png" }
+    "default_icon": {
+      "32": "icon-32.png"
+    }
   },
-  "icons": { "32": "icon-32.png", "128": "icon-128.png" }
+  "icons": {
+    "32": "icon-32.png",
+    "128": "icon-128.png"
+  },
+  "host_permissions": [
+    "https://api.github.com/*",
+    "https://raw.githubusercontent.com/*"
+  ],
+  "background": {
+    "service_worker": "generated/background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://github.com/*"
+      ],
+      "js": [
+        "generated/content.js"
+      ]
+    }
+  ]
 }

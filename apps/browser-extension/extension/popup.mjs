@@ -19,6 +19,11 @@ const status = document.querySelector("#status");
 const button = document.querySelector("#open");
 button.textContent = copy.open;
 
+const toggle = document.querySelector("#auto");
+document.querySelector("#auto-label").textContent = chinese ? "自動檢查 GitHub repo 並顯示提醒" : "Automatically check GitHub repos and show warnings";
+toggle.checked = (await chrome.storage.local.get({ autoScan: false })).autoScan;
+toggle.addEventListener("change", () => chrome.storage.local.set({ autoScan: toggle.checked }));
+
 try {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const target = repositoryTarget(tab?.url);

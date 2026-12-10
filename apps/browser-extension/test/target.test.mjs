@@ -21,10 +21,10 @@ test("rejects non-repository pages, unrelated origins, and unsupported refs", ()
   ]) assert.equal(repositoryTarget(url), null);
 });
 
-test("puts the normalized repository URL in a fragment on the local scanner", () => {
+test("puts the normalized repository URL in a fragment on the hosted scanner", () => {
   const target = repositoryTarget("https://github.com/team/demo/tree/release/v1");
   const url = new URL(scannerUrl(target, "zh-TW"));
-  assert.equal(url.origin, "http://127.0.0.1:3477");
+  assert.equal(url.origin, "https://repopeek.dev");
   assert.equal(url.pathname, "/zh-TW/");
   assert.equal(url.search, "");
   assert.equal(new URLSearchParams(url.hash.slice(1)).get("repo"), target.url);

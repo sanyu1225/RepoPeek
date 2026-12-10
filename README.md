@@ -46,8 +46,8 @@ For npm package-lock, pnpm lockfile versions 5/6/9, and Yarn Classic or modern y
 
 ## Try the Chrome extension locally
 
-1. From the repo root, run `npm run build`, then serve the static files with `python3 -m http.server 3477 --bind 127.0.0.1 --directory apps/web/out`.
-2. In `chrome://extensions`, enable Developer mode and load `apps/browser-extension/extension` as an unpacked extension.
-3. Visit a public GitHub repository, branch, or commit page. Open RepoPeek from the toolbar and choose **Open in RepoPeek**. The scanner opens with the URL filled in. Choose **Scan repository** when ready.
+1. Run `npm ci` and `npm run build --workspace=@repopeek/browser-extension`.
+2. Open `chrome://extensions`, enable Developer mode, and load `apps/browser-extension/extension` as an unpacked extension.
+3. Open a GitHub repository, branch or commit page. The popup can open that target on repopeek.dev. Enable automatic checking to display on-page warnings for selected launch-script findings.
 
-The extension uses Chrome's `activeTab` permission and reads only the active tab's URL when opened. Its current destination is the local static preview. It passes the GitHub URL in the fragment, which is not sent to the web host in the page request.
+Automatic checks anonymously read public GitHub API and raw file endpoints and inspect npm launch paths locally. A warning includes its file location and opens the matching commit on the web scanner. Missing warnings do not indicate a clean scan: unsupported pages, read failures and other rules such as third-party dependency checks are outside the automatic alert flow.
