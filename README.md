@@ -13,6 +13,13 @@ npm run dev
 
 Open http://localhost:3000. Try the built-in example or enter a public GitHub repository.
 
+## Project layout
+
+- `apps/web` is the statically exported Next.js site, including GitHub acquisition and translations.
+- `packages/scanner` holds the runtime-independent TypeScript rules, findings, and source-line mapping.
+
+Run the following commands from the repository root.
+
 ## Build
 
 ```sh
@@ -21,7 +28,7 @@ npm run typecheck
 npm run build
 ```
 
-Serve the generated `out/` directory on a static host. No backend service is required.
+Serve the generated `apps/web/out/` directory on a static host. No backend service is required.
 
 ## Scan scope
 

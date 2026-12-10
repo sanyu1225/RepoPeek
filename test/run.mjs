@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,11 +15,7 @@ try {
 
   if (compile.error) throw compile.error;
   if (compile.status === 0) {
-    const testDirectory = join(output, "test");
-    const testFiles = readdirSync(testDirectory)
-      .filter((name) => name.endsWith(".test.js"))
-      .map((name) => join(testDirectory, name));
-    const tests = spawnSync(process.execPath, ["--test", ...testFiles], {
+    const tests = spawnSync(process.execPath, ["--test", output], {
       cwd: root,
       stdio: "inherit",
     });

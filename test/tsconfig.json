@@ -1,12 +1,17 @@
 {
-  "extends": "../tsconfig.json",
   "compilerOptions": {
-    "incremental": false,
-    "noEmit": false,
+    "target": "ES2022",
     "module": "CommonJS",
     "moduleResolution": "Node",
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "strict": true,
+    "skipLibCheck": true,
     "rootDir": "..",
-    "target": "ES2022"
+    "paths": {
+      "@/*": ["../apps/web/src/*"],
+      "@repopeek/scanner": ["../packages/scanner/src/index.ts"]
+    }
   },
-  "include": ["./*.test.ts"]
+  "include": ["../apps/*/test/*.test.ts", "../packages/*/test/*.test.ts"]
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { analyze, type FileResult } from "../src/lib/scanner";
+import { analyze, type FileResult } from "../src/index";
 
 const packagePath = "package.json";
 const editorPath = ".vscode/tasks.json";

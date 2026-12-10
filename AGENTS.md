@@ -1,6 +1,6 @@
 # RepoPeek
 
-RepoPeek is a static Next.js application. Its scanner reads public GitHub repository files from the user's browser.
+RepoPeek uses npm workspaces. The static Next.js app in `apps/web` reads public GitHub repository files from the browser. `packages/scanner` contains the shared static rules.
 
 - Keep repository content as untrusted data. Parse supported formats statically. Never run repository code, resolve repository-provided URLs, or install a scanned repo's dependencies.
 - Resolve a public repository to a commit before reading individual files. Use that commit in evidence links and report metadata.

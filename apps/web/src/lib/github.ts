@@ -1,3 +1,4 @@
+import type { FileResult } from "@repopeek/scanner";
 import { ScanError, type ScanMessage } from "./scan-message";
 
 const configurationPaths = [
@@ -10,11 +11,7 @@ const configurationPaths = [
 const requestTimeoutMs = 12_000;
 const maxResponseBytes = 256 * 1024;
 
-type RepositoryFile =
-  | { status: "read"; text: string }
-  | { status: "missing" }
-  | { status: "unavailable"; reason: ScanMessage };
-
+type RepositoryFile = FileResult<ScanMessage>;
 type Repository = {
   name: string;
   sha: string;

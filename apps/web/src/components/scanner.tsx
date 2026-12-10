@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { fetchRepository } from "@/lib/github"
-import { analyze, exampleFiles } from "@/lib/scanner"
+import { analyze, exampleFiles } from "@repopeek/scanner"
 import { ScanError, type ScanMessage } from "@/lib/scan-message"
 
 type Report = {

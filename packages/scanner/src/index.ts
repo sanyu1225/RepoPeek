@@ -1,25 +1,33 @@
 import { parse, parseTree, type JSONPath, type Node, type ParseError } from "jsonc-parser";
-import type { ScanMessage } from "./scan-message";
+export type ScanMessage<Key extends string = string> = {
+  key: Key;
+  values?: Record<string, string | number>;
+};
 
-export type FileResult =
+export type FileResult<Reason extends ScanMessage = ScanMessage> =
   | { status: "read"; text: string }
   | { status: "missing" }
-  | { status: "unavailable"; reason: ScanMessage };
+  | { status: "unavailable"; reason: Reason };
+
+type RuleMessage = ScanMessage<
+  "installScript" | "automaticTask" | "unnamedTask" | "hostCommand" |
+  "containerCommand" | "noFileResult" | "invalidJson" | "invalidJsonc" | "invalidFields"
+>;
 
 type Finding = {
   phase: "Editor" | "Install" | "Container";
-  title: string | ScanMessage;
+  title: string | RuleMessage;
   path: string;
   line?: number;
-  detail: ScanMessage;
+  detail: RuleMessage;
 };
 
-export type ScanReport = {
+export type ScanReport<Reason extends ScanMessage = ScanMessage> = {
   findings: Finding[];
   checks: {
     path: string;
     status: "checked" | "missing" | "unavailable";
-    reason?: ScanMessage;
+    reason?: RuleMessage | Reason;
   }[];
 };
 
@@ -252,8 +260,8 @@ function containerFindings(config: Config, path: string): Inspection {
   return { findings, invalid };
 }
 
-export function analyze(files: Record<string, FileResult>): ScanReport {
-  const report: ScanReport = { findings: [], checks: [] };
+export function analyze<Reason extends ScanMessage>(files: Record<string, FileResult<Reason>>): ScanReport<Reason> {
+  const report: ScanReport<Reason> = { findings: [], checks: [] };
 
   for (const path of checkPaths) {
     const file = files[path];
