@@ -2,6 +2,7 @@ import { repositoryTarget } from "../extension/target.mjs";
 
 const zh = /^zh/i.test(chrome.i18n.getUILanguage());
 const labels = {
+  taskPipe: zh ? "開啟資料夾時會將下載內容傳給 Shell" : "Folder-open task pipes a download into a shell",
   shellPipe: zh ? "下載工具的輸出被傳給 Shell" : "Download output is piped into a shell",
   launchEval: zh ? "網路請求與動態程式碼執行出現在同一個檔案" : "Network access and dynamic code evaluation in one file",
   processCall: zh ? "網路請求與子程序呼叫出現在同一個檔案" : "Network access and a subprocess call in one file",
@@ -11,6 +12,10 @@ let current;
 let banner;
 let generation = 0;
 let enabled = false;
+let status = { state: "off" };
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message === "scan-status") respond({ ...status, url: current });
+});
 
 async function refresh() {
   const url = enabled && repositoryTarget(location.href)?.url;
@@ -18,9 +23,12 @@ async function refresh() {
   current = url;
   const revision = ++generation;
   banner?.remove();
+  status = { state: url ? "scanning" : "off" };
   if (!url) return;
   const result = await chrome.runtime.sendMessage("check-repository").catch(() => null);
-  if (!result || revision !== generation || repositoryTarget(location.href)?.url !== url) return;
+  if (revision !== generation || repositoryTarget(location.href)?.url !== url) return;
+  status = result ?? { state: "failed" };
+  if (status.state !== "warning") return;
   banner = document.createElement("aside");
   const root = banner.attachShadow({ mode: "closed" });
   const panel = document.createElement("section");

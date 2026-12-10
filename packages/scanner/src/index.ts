@@ -11,7 +11,7 @@ export type FileResult<Reason extends ScanMessage = ScanMessage> =
   | { status: "unavailable"; reason: Reason };
 
 type RuleMessage = ScanMessage<
-  "installScript" | "automaticTask" | "unnamedTask" | "hostCommand" |
+  "installScript" | "automaticTask" | "taskPipe" | "unnamedTask" | "hostCommand" |
   "containerCommand" | "noFileResult" | "invalidJson" | "invalidJsonc" | "invalidFields" |
   "launchLimit" | "launchFrameworkCoverage" | "launchUnsupported" | "launchParse" | "launchDynamic" | "launchMissing" |
   "launchEvalTitle" | "launchEval" | "launchProcessTitle" | "launchProcess" |
@@ -212,6 +212,12 @@ function editorFindings(config: Config, path: string): Inspection {
       continue;
     }
     if (runOn === "folderOpen") {
+      const command = ownValue(task, "command");
+      const args = ownValue(task, "args");
+      const script = typeof command === "string" && /^(?:sh|bash|\/bin\/(?:ba)?sh)$/.test(command) &&
+        Array.isArray(args) && args[0] === "-c" ? args[1] : command;
+      const pipe = typeof script === "string" && /^\s*(?:curl|wget)\s+[^|;&"'\n]+\|\s*(?:\/bin\/)?(?:ba)?sh(?:\s|$)/.test(script) &&
+        (ownValue(task, "type") !== "process" || script !== command);
       const taskLabel = ownValue(task, "label");
       const label = typeof taskLabel === "string" && taskLabel.trim()
         ? taskLabel
@@ -220,8 +226,8 @@ function editorFindings(config: Config, path: string): Inspection {
         phase: "Editor",
         title: label,
         path,
-        settingPath: ["tasks", index, "runOptions", "runOn"],
-        detail: { key: "automaticTask" },
+        settingPath: pipe ? ["tasks", index, ...(script === command ? ["command"] : ["args", 1])] : ["tasks", index, "runOptions", "runOn"],
+        detail: { key: pipe ? "taskPipe" : "automaticTask" },
       });
     }
   }

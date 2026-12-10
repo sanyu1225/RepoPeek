@@ -1,18 +1,41 @@
 import { analyzeLaunch } from "@repopeek/scanner/launch";
-import { fetchRepository, launchSourceReader } from "../../web/src/lib/github";
+import { analyze } from "@repopeek/scanner";
+import { resolveRepository, readRepository, launchSourceReader } from "../../web/src/lib/github";
 import { repositoryTarget, scannerUrl } from "../extension/target.mjs";
 
 const active = new Map();
-const risk = new Set(["shellPipe", "launchEval", "processCall", "processCrossCall"]);
+const risk = new Set(["shellPipe", "launchEval", "processCall", "processCrossCall", "taskPipe"]);
+// Bump when the alert rules change. Entries live only for this worker lifetime.
+const rulesVersion = 2;
+const cache = new Map();
 async function scan(target) {
-  const { name, sha, files } = await fetchRepository(target.url);
-  const report = await analyzeLaunch(files["package.json"], launchSourceReader(name, sha));
-  const finding = report.findings.find(item => risk.has(item.detail.key));
-  if (!finding) return null;
-  return {
-    rule: finding.detail.key, path: finding.path, line: finding.line,
-    report: scannerUrl({ url: `https://github.com/${name}/commit/${sha}` }, chrome.i18n.getUILanguage()),
-  };
+  const revision = await resolveRepository(target.url);
+  const { name, sha } = revision;
+  const key = JSON.stringify([rulesVersion, name, sha]);
+  if (cache.has(key)) return cache.get(key);
+  const { files } = await readRepository(revision);
+  const config = analyze(files);
+  const launch = await analyzeLaunch(files["package.json"], launchSourceReader(name, sha));
+  const checks = [...config.checks, ...launch.checks];
+  const partial = checks.some(item => item.status === "unavailable");
+  const finding = [...config.findings, ...launch.findings].find(item => risk.has(item.detail.key));
+  const state = finding ? "warning" : partial ? "partial" : "complete";
+  const result = { state, sha, partial };
+  if (finding) {
+    const url = new URL(scannerUrl({ url: `https://github.com/${name}/commit/${sha}` }, chrome.i18n.getUILanguage()));
+    const params = new URLSearchParams(url.hash.slice(1));
+    params.set("scan", "1");
+    params.set("path", finding.path);
+    params.set("rule", finding.detail.key);
+    params.set("line", String(finding.line ?? ""));
+    url.hash = params.toString();
+    Object.assign(result, {rule: finding.detail.key, path: finding.path, line: finding.line, report: url.href});
+  }
+  if (!partial) {
+    if (cache.size >= 100) cache.delete(cache.keys().next().value);
+    cache.set(key, result);
+  }
+  return result;
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -25,6 +48,6 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       active.set(target.url, scan(target).finally(() => active.delete(target.url)));
     }
     return active.get(target.url);
-  })().then(respond, () => respond(null));
+  })().then(respond, error => respond({ state: "failed", reason: error?.localized?.key }));
   return true;
 });

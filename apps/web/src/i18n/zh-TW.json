@@ -79,6 +79,7 @@
     "unreadableFile": "無法讀取此檔案。",
     "scanFailed": "無法完成掃描，請再試一次。",
     "installScript": "執行 npm install 時，可能會跑這個指令：{script}",
+    "taskPipe": "開啟資料夾時，這個任務會將下載指令的輸出傳給 Shell。",
     "automaticTask": "開啟資料夾時可能自動執行，視 VS Code 的工作區信任與自動任務設定而定。",
     "unnamedTask": "任務 {index}",
     "hostCommand": "初始化時會在主機上執行：{command}",

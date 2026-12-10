@@ -5,7 +5,8 @@
   "scripts": {
     "test": "node --test",
     "build": "node build.mjs",
-    "test:chrome": "npm run build && node e2e/warning.mjs"
+    "test:chrome": "npm run package && node e2e/warning.mjs",
+    "package": "npm run build && node package-store.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

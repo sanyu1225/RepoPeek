@@ -1,7 +1,7 @@
 "use client"
 
 import { useTranslations } from "next-intl"
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { readNpmPackage } from "@/lib/npm"
@@ -56,7 +56,7 @@ function ScannerReport({ host = "github.com", name, sha, result, preview = false
               ? `https://www.npmjs.com/package/${dependency.name}/v/${dependency.version}`
               : sha && evidenceUrl(host, name, sha, path, line)
             return (
-              <li key={`${path}-${index}`}>
+              <li key={`${path}-${index}`} tabIndex={-1} data-evidence={preview || dependency ? undefined : JSON.stringify([path, String(line ?? ""), detail.key])}>
                 <span className="phase">{t(phase)}</span>
                 <div>
                   <h3>{typeof title === "string" ? title : message(title.key, title.values)}</h3>
@@ -95,15 +95,31 @@ export function Scanner() {
   const [error, setError] = useState<ScanMessage | null>(null)
   const [scanning, setScanning] = useState(false)
 
+  const started = useRef(false)
+  const focusEvidence = useRef("")
   useEffect(() => {
-    const target = new URLSearchParams(window.location.hash.slice(1)).get("repo")
+    const params = new URLSearchParams(window.location.hash.slice(1))
+    const target = params.get("repo")
     if (target?.startsWith("https://github.com/") && target.length <= 512) {
       setRepository(current => current || target)
+      if (!started.current && params.get("scan") === "1" && /^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/commit\/[a-f0-9]{40}$/i.test(target)) {
+        started.current = true
+        focusEvidence.current = JSON.stringify([params.get("path"), params.get("line"), params.get("rule")])
+        void scan(target)
+      }
     }
   }, [])
 
-  async function scan(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  useEffect(() => {
+    if (!report || !focusEvidence.current) return
+    const node = Array.from(document.querySelectorAll<HTMLElement>("[data-evidence]"))
+      .find(el => el.dataset.evidence === focusEvidence.current)
+    node?.focus()
+    node?.scrollIntoView({ block: "center" })
+    focusEvidence.current = ""
+  }, [report])
+
+  async function scan(input: string) {
     if (scanning) return
 
     setError(null)
@@ -111,7 +127,7 @@ export function Scanner() {
     setScanning(true)
 
     try {
-      const { host, name, sha, files } = await fetchRepository(repository)
+      const { host, name, sha, files } = await fetchRepository(input)
       const result = analyze(files)
       const [{ analyzeLaunch }, { analyzeDependencies }] = await Promise.all([
         import("@repopeek/scanner/launch"),
@@ -149,7 +165,7 @@ export function Scanner() {
         </header>
 
         <div className="scan-body">
-          <form onSubmit={scan} aria-busy={scanning}>
+          <form onSubmit={event => { event.preventDefault(); void scan(repository) }} aria-busy={scanning}>
             <label htmlFor="repo-url">{t("input")}</label>
             <div className="scan-field">
               <Input

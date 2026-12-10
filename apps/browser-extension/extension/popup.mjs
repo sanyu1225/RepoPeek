@@ -29,6 +29,18 @@ try {
   const target = repositoryTarget(tab?.url);
   status.textContent = target?.name ?? copy.unsupported;
   if (target) {
+    const states = chinese
+      ? { off: "自動檢查已關閉", scanning: "掃描中", warning: "發現可疑行為", complete: "已完成，未命中提醒規則", partial: "部分項目未能檢查", failed: "讀取失敗", reload: "請重新整理 repo 頁面" }
+      : { off: "Automatic checks off", scanning: "Scanning", warning: "Suspicious behavior found", complete: "Completed without matching alert rules", partial: "Some checks incomplete", failed: "Could not read repository", reload: "Reload the repository tab" };
+    async function update() {
+      const info = await chrome.tabs.sendMessage(tab.id, "scan-status").catch(() => null);
+      const state = !toggle.checked ? "off" : info?.url === target.url ? info.state : "reload";
+      status.textContent = [target.name, states[state], info?.sha?.slice(0, 7),
+        info?.state === "warning" && info.partial && states.partial,
+        info?.reason === "rateLimit" && (chinese ? "GitHub 請求次數已達上限" : "GitHub rate limit reached")].filter(Boolean).join(" · ");
+    }
+    await update();
+    setInterval(update, 700);
     button.hidden = false;
     button.disabled = false;
     button.addEventListener("click", async () => {
@@ -45,3 +57,4 @@ try {
 } catch {
   status.textContent = copy.error;
 }
+document.querySelector("#privacy").textContent = chinese ? "隱私說明" : "Privacy";

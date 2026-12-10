@@ -61,6 +61,7 @@
     "unreadableFile": "The file could not be read.",
     "scanFailed": "The scan could not complete. Try again.",
     "installScript": "May run as part of npm install: {script}",
+    "taskPipe": "A folder-open task pipes download output into a shell.",
     "automaticTask": "Requests automatic execution when the folder opens, subject to VS Code's workspace trust and automatic task settings.",
     "unnamedTask": "Task {index}",
     "hostCommand": "Configured to run on the host during initialization: {command}",

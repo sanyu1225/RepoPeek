@@ -287,12 +287,20 @@ export function launchSourceReader(name: string, sha: string, host: Host = "gith
   return (path: string) => readConfiguration(host, name, sha, path, signal);
 }
 
-export async function fetchRepository(input: string): Promise<Repository> {
+export async function resolveRepository(input: string) {
   const { host, name, ref } = repositoryTarget(input);
   const sha = host === "github.com" ? await resolveCommit(name, ref) : await hostedCommit(host, name);
+  return { host, name, sha };
+}
+
+export async function readRepository({ host, name, sha }: Awaited<ReturnType<typeof resolveRepository>>): Promise<Repository> {
   const files = await Promise.all(
     configurationPaths.map(async (path) => [path, await readConfiguration(host, name, sha, path)] as const),
   );
 
   return { host, name, sha, files: Object.fromEntries(files) };
+}
+
+export async function fetchRepository(input: string) {
+  return readRepository(await resolveRepository(input));
 }
