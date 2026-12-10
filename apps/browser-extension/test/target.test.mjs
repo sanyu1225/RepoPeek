@@ -30,3 +30,11 @@ test("puts the normalized repository URL in a fragment on the hosted scanner", (
   assert.equal(new URLSearchParams(url.hash.slice(1)).get("repo"), target.url);
   assert.equal(new URL(scannerUrl(target, "en")).pathname, "/");
 });
+
+test("routes Chinese browser locales by script before region", () => {
+  const target = repositoryTarget("https://github.com/team/demo");
+  for (const [locale, path] of Object.entries({
+    "zh-CN": "/zh-CN/", "zh-SG": "/zh-CN/", "zh-Hans-TW": "/zh-CN/",
+    "zh-Hant-CN": "/zh-TW/", "zh-HK": "/zh-TW/", "fr": "/",
+  })) assert.equal(new URL(scannerUrl(target, locale)).pathname, path);
+});

@@ -11,7 +11,7 @@ export function LanguageLink({ locale, path }: { locale: Locale; path: string })
         url.searchParams.set("lang", locale);
         event.currentTarget.href = url.href;
       }}>
-      {locale === "en" ? "English" : "繁體中文"}
+      {locale === "en" ? "English" : locale === "zh-TW" ? "繁體中文" : "简体中文"}
     </a>
   );
 }

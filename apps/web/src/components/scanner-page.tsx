@@ -2,7 +2,7 @@ import { LanguageLink } from "@/components/language-link";
 import { CodeLoupe } from "@/components/code-loupe";
 import { Scanner } from "@/components/scanner";
 import { ThemePreference } from "@/components/theme-preference";
-import { dictionaries, localePaths, type Locale } from "@/i18n/config";
+import { dictionaries, locales, localePaths, type Locale } from "@/i18n/config";
 
 const checks = [
   ["VS Code", "editor", ".vscode/tasks.json · .vscode/settings.json"],
@@ -12,7 +12,6 @@ const checks = [
 
 export function ScannerPage({ locale }: { locale: Locale }) {
   const { Home, Navigation, Access } = dictionaries[locale];
-  const otherLocale = locale === "en" ? "zh-TW" : "en";
 
   return (
     <div className="site-shell">
@@ -25,7 +24,9 @@ export function ScannerPage({ locale }: { locale: Locale }) {
         </a>
         <div className="header-controls">
           <nav aria-label={Navigation.language}>
-            <LanguageLink locale={otherLocale} path={localePaths[otherLocale]} />
+            {locales.filter(option => option !== locale).map(option => (
+              <LanguageLink key={option} locale={option} path={localePaths[option]} />
+            ))}
           </nav>
           <ThemePreference />
         </div>

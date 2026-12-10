@@ -50,6 +50,8 @@ test("browser verifies the locked archive and reports late install entries", asy
     const valid = format !== "bad-digest";
     await t.test(format, async () => {
       const page = await browser.newPage();
+      // This fixture serves the English export and checks its localized report text.
+      await page.evaluateOnNewDocument(() => Object.defineProperty(navigator, "languages", { get: () => ["en-US"] }));
       try {
         const hash = createHash("sha512").update(valid ? tarball : "different").digest("base64");
         const files = {

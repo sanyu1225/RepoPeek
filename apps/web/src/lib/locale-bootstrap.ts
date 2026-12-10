@@ -1,23 +1,24 @@
-// Run before hydration so the static English entry can route to Traditional Chinese.
+// Run before hydration so the static English entry can route to the preferred language.
 export const localeBootstrap = `(() => {
-  if (location.pathname !== "/" && location.pathname !== "/zh-TW/") return;
+  const paths = { en: "/", "zh-TW": "/zh-TW/", "zh-CN": "/zh-CN/" };
+  if (!Object.values(paths).includes(location.pathname)) return;
   const url = new URL(location.href);
   const choice = url.searchParams.get("lang");
   let preferred;
-  if (choice === "en" || choice === "zh-TW") {
+  if (Object.hasOwn(paths, choice)) {
     preferred = choice;
     try { localStorage.setItem("repopeek.locale", choice); } catch {}
   } else {
     if (location.pathname !== "/") return;
     try { preferred = localStorage.getItem("repopeek.locale"); } catch {}
   }
-  if (preferred !== "en" && preferred !== "zh-TW") {
+  if (!Object.hasOwn(paths, preferred)) {
     try {
       const locale = new Intl.Locale(navigator.languages[0] || navigator.language).maximize();
-      preferred = locale.language === "zh" && locale.script === "Hant" ? "zh-TW" : "en";
+      preferred = locale.language !== "zh" ? "en" : locale.script === "Hant" ? "zh-TW" : locale.script === "Hans" ? "zh-CN" : "en";
     } catch { preferred = "en"; }
   }
-  const path = preferred === "zh-TW" ? "/zh-TW/" : "/";
+  const path = paths[preferred];
   if (url.pathname !== path) {
     url.pathname = path;
     location.replace(url.href);

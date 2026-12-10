@@ -32,14 +32,17 @@ export function repositoryTarget(tabUrl) {
 }
 
 export function scannerUrl(target, language) {
-  let chinese = false;
+  let path = "/";
   if (language) {
     try {
       const locale = new Intl.Locale(language).maximize();
-      chinese = locale.language === "zh" && locale.script === "Hant";
+      if (locale.language === "zh") {
+        if (locale.script === "Hant") path = "/zh-TW/";
+        if (locale.script === "Hans") path = "/zh-CN/";
+      }
     } catch { /* Unknown languages use English. */ }
   }
-  const url = new URL(chinese ? "/zh-TW/" : "/", scannerOrigin);
+  const url = new URL(path, scannerOrigin);
   url.hash = new URLSearchParams({ repo: target.url }).toString();
   return url.href;
 }

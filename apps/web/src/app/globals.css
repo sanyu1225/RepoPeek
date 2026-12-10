@@ -116,6 +116,7 @@ a, button, input, select, summary {
   gap: clamp(0.45rem, 1.5vw, 0.9rem);
 }
 
+.header-controls nav { display: flex; flex-wrap: wrap; gap: .5rem; }
 .locale-switch {
   display: inline-flex;
   align-items: center;
@@ -131,7 +132,7 @@ a, button, input, select, summary {
   text-underline-offset: 0.2em;
 }
 
-.workspace-title h1:lang(zh-TW) {
+.workspace-title h1:lang(zh) {
   letter-spacing: -0.025em;
 }
 
