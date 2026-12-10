@@ -1,6 +1,6 @@
 # RepoPeek
 
-Scan a public GitHub repository for common automatic execution settings before opening or installing it. The application runs in the browser and uses GitHub's public endpoints.
+Scan a public repository for common automatic execution settings before opening or installing it. The application runs in the browser and uses the hosting provider’s public endpoints.
 
 ## Run locally
 
@@ -34,7 +34,9 @@ Serve the generated `apps/web/out/` directory on a static host. No backend servi
 
 ## Scan scope
 
-Use a repository URL or `owner/repo` to scan the default branch. To scan a specific version, paste its GitHub branch URL (`/tree/<branch>`) or commit URL (`/commit/<full SHA>`).
+The web scanner accepts project home URLs on github.com, gitlab.com (including subgroups), bitbucket.org and gitee.com (experimental). The Chrome extension currently targets GitHub. All file reads use a resolved commit. Self-hosted instances are outside the supported host list.
+
+On GitHub, use a repository URL or `owner/repo` to scan the default branch. To scan a specific version, paste its GitHub branch URL (`/tree/<branch>`) or commit URL (`/commit/<full SHA>`).
 
 RepoPeek pins the scan to a commit and reads root npm, VS Code, and Dev Container configuration files. VS Code checks include folder-open tasks and terminal profiles that pass shell command arguments, including profiles selected as the default in the workspace. When the scanner can locate a setting, the report links to its line at that commit. It reports the settings it recognizes and the checks it could not finish. It does not inspect every file or dependency. Live scans are subject to GitHub's availability and anonymous API limits.
 

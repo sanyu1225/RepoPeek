@@ -107,3 +107,27 @@ test("unsupported URL shapes are rejected without fetching", async (t) => {
 
   assert.equal(request.mock.callCount(), 0);
 });
+
+for (const host of ["gitlab.com", "bitbucket.org", "gitee.com"] as const) {
+  test(host + " resolves the default revision and pins every source read", async t => {
+    const name = host === "gitlab.com" ? "example/group/project" : "example/project";
+    const base = host === "gitlab.com" ? "https://gitlab.com/api/v4/projects/" + encodeURIComponent(name) :
+      host === "bitbucket.org" ? "https://api.bitbucket.org/2.0/repositories/" + name :
+      "https://gitee.com/api/v5/repos/" + name;
+    const paths: string[] = [];
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+      assert.equal(init.redirect, "error");
+      if (url === base + "?fields=mainbranch.name") return Response.json({ mainbranch: { name: "release" } });
+      if (url === base + "/refs/branches/release?fields=target.hash") return Response.json({ target: { hash: sha } });
+      if (url === base + "/repository/commits?per_page=1") return Response.json([{ id: sha }]);
+      if (url === base + "/commits?per_page=1") return Response.json([{ sha }]);
+      paths.push(url);
+      return new Response(null, { status: 404 });
+    });
+    const result = await fetchRepository("https://" + host + "/" + name);
+    assert.equal(result.host, host);
+    assert.deepEqual(paths, expectedPaths.map(path => host === "gitlab.com"
+      ? base + "/repository/files/" + encodeURIComponent(path) + "/raw?ref=" + sha
+      : host === "gitee.com" ? base + "/raw/" + path + "?ref=" + sha : base + "/src/" + sha + "/" + path));
+  });
+}

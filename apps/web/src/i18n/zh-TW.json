@@ -1,7 +1,7 @@
 {
   "Meta": {
-    "title": "RepoPeek｜Clone 前先掃描 GitHub repo",
-    "description": "貼上公開 GitHub repo 的網址，就能檢查開啟資料夾、安裝 npm 套件或啟動 Dev Container 時可能執行的指令。"
+    "title": "RepoPeek｜Clone 前先掃描 repo",
+    "description": "貼上公開 repo 的網址，就能檢查開啟資料夾、安裝 npm 套件或啟動 Dev Container 時可能執行的指令。"
   },
   "Home": {
     "heading": "掃描倉庫",
@@ -20,7 +20,7 @@
     "title": "拿到連結，就能開始掃描",
     "intro": "現在可以貼連結掃描，之後也能直接從 GitHub 開始。",
     "webTitle": "網頁版",
-    "webDescription": "貼上公開的 GitHub repo、分支或 commit 網址，就能開始掃描。",
+    "webDescription": "貼上公開的 repo 網址，就能開始掃描。",
     "webAction": "前往網頁掃描",
     "extensionTitle": "瀏覽器擴充套件",
     "planned": "規劃中",
@@ -36,11 +36,11 @@
   "Scanner": {
     "preview": "報告預覽",
     "new": "掃描設定",
-    "public": "支援公開 GitHub repo",
-    "input": "GitHub repo 網址",
+    "public": "支援公開 repo",
+    "input": "Repo 網址",
     "submit": "開始掃描",
     "scanning": "掃描中…",
-    "hint": "貼上 GitHub repo、分支或 commit 的網址，也可以輸入 <code>owner/repo</code>。",
+    "hint": "貼上 GitHub、GitLab.com、Bitbucket Cloud 或 Gitee 專案首頁網址。GitHub 也支援分支、commit 網址與 <code>owner/repo</code>。",
     "example": "看範例",
     "exampleName": "範例 repo",
     "fetching": "正在讀取 repo 的設定檔。",
@@ -64,18 +64,18 @@
     "Dependency": "套件"
   },
   "ScanMessage": {
-    "invalidRepository": "請貼上公開 GitHub repo 的網址，或輸入 owner/repo。",
-    "timeout": "GitHub 回應逾時，請再試一次。",
-    "connection": "連不上 GitHub。請確認網路連線和 repo 網址。",
-    "sizeLimit": "GitHub 回傳的內容超過 256 KB 讀取上限。",
-    "invalidEncoding": "無法以 UTF-8 讀取 GitHub 回傳的內容。",
-    "rateLimit": "GitHub 的請求次數已達上限，請稍後再試。",
-    "httpStatus": "GitHub 回傳 HTTP {status}。",
-    "repositoryNotFound": "GitHub 找不到這個 repo。請確認網址正確，且 repo 為公開。",
-    "refNotFound": "GitHub 找不到這個分支或 commit。請確認連結後再試一次。",
+    "invalidRepository": "請貼上公開的 GitHub、GitLab.com、Bitbucket Cloud 或 Gitee 專案網址。",
+    "timeout": "代管平台 回應逾時，請再試一次。",
+    "connection": "連不上 代管平台。請確認網路連線和 repo 網址。",
+    "sizeLimit": "代管平台 回傳的內容超過 256 KB 讀取上限。",
+    "invalidEncoding": "無法以 UTF-8 讀取 代管平台 回傳的內容。",
+    "rateLimit": "代管平台 的請求次數已達上限，請稍後再試。",
+    "httpStatus": "代管平台 回傳 HTTP {status}。",
+    "repositoryNotFound": "代管平台 找不到這個 repo。請確認網址正確，且 repo 為公開。",
+    "refNotFound": "代管平台 找不到這個分支或 commit。請確認連結後再試一次。",
     "emptyRepository": "這個 repo 還沒有可掃描的 commit。",
-    "invalidCommitResponse": "無法讀取 GitHub 回傳的 commit 資料。",
-    "invalidCommit": "GitHub 沒有回傳可用的 commit SHA。",
+    "invalidCommitResponse": "無法讀取 代管平台 回傳的 commit 資料。",
+    "invalidCommit": "代管平台 沒有回傳可用的 commit SHA。",
     "unreadableFile": "無法讀取此檔案。",
     "scanFailed": "無法完成掃描，請再試一次。",
     "installScript": "執行 npm install 時，可能會跑這個指令：{script}",

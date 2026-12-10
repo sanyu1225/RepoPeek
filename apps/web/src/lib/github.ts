@@ -13,7 +13,9 @@ const requestTimeoutMs = 12_000;
 const maxResponseBytes = 256 * 1024;
 
 type RepositoryFile = FileResult<ScanMessage>;
+export type Host = "github.com" | "gitlab.com" | "bitbucket.org" | "gitee.com";
 type Repository = {
+  host: Host;
   name: string;
   sha: string;
   files: Record<string, RepositoryFile>;
@@ -44,7 +46,17 @@ function branchName(encoded: string): string {
   return name;
 }
 
-function repositoryTarget(input: string): { name: string; ref?: RepositoryRef } {
+function repositoryTarget(input: string): { host: Host; name: string; ref?: RepositoryRef } {
+  const remote = /^https:\/\/(gitlab\.com|bitbucket\.org|gitee\.com)\/([^?#\s]+?)\/?(?:[?#].*)?$/i.exec(input.trim());
+  if (remote) {
+    const host = remote[1].toLowerCase() as Host;
+    const parts = remote[2].replace(/\.git$/i, "").split("/");
+    if (parts.length < 2 || (host !== "gitlab.com" && parts.length !== 2) ||
+        parts.some(part => !/^[a-z0-9_][a-z0-9_.-]*$/i.test(part))) {
+      throw new ScanError({ key: "invalidRepository" });
+    }
+    return { host, name: parts.join("/") };
+  }
   const match = input.trim().match(
     /^((?:https:\/\/)?github\.com\/)?([a-z\d](?:[a-z\d-]{0,37}[a-z\d])?)\/([a-z\d._-]{1,104})(?:\/(tree|commit)\/([^\r\n?#]+?))?\/?([?#][^\r\n]*)?$/i,
   );
@@ -60,11 +72,11 @@ function repositoryTarget(input: string): { name: string; ref?: RepositoryRef } 
   }
 
   const name = `${owner}/${repo}`;
-  if (value === undefined) return { name };
-  if (refPath === "tree") return { name, ref: { kind: "branch", value: branchName(value) } };
+  if (value === undefined) return { host: "github.com", name };
+  if (refPath === "tree") return { host: "github.com", name, ref: { kind: "branch", value: branchName(value) } };
   if (!fullSha.test(value)) throw new ScanError({ key: "invalidRepository" });
 
-  return { name, ref: { kind: "commit", value } };
+  return { host: "github.com", name, ref: { kind: "commit", value } };
 }
 
 async function request(url: string, scanSignal?: AbortSignal): Promise<Response> {
@@ -200,10 +212,57 @@ async function resolveCommit(name: string, ref?: RepositoryRef): Promise<string>
   return sha;
 }
 
-async function readConfiguration(name: string, sha: string, path: string, signal?: AbortSignal): Promise<RepositoryFile> {
+async function metadata(url: string) {
+  const response = await request(url);
+  if (!response.ok) {
+    cancelBody(response);
+    throw new ScanError(response.status === 404 ? { key: "repositoryNotFound" } : requestFailure(response));
+  }
+  const text = await readText(response);
+  try { return JSON.parse(text); }
+  catch { throw new ScanError({ key: "invalidCommitResponse" }); }
+}
+
+async function hostedCommit(host: Exclude<Host, "github.com">, name: string) {
+  let sha: unknown;
+  if (host === "bitbucket.org") {
+    const base = `https://api.bitbucket.org/2.0/repositories/${name}`;
+    const project = await metadata(base + "?fields=mainbranch.name");
+    if (typeof project?.mainbranch?.name !== "string") throw new ScanError({ key: "emptyRepository" });
+    const branch = branchName(encodeURIComponent(project.mainbranch.name));
+    sha = (await metadata(base + "/refs/branches/" + encodeURIComponent(branch) + "?fields=target.hash"))?.target?.hash;
+  } else {
+    const endpoint = host === "gitlab.com"
+      ? `https://gitlab.com/api/v4/projects/${encodeURIComponent(name)}/repository/commits?per_page=1`
+      : `https://gitee.com/api/v5/repos/${name}/commits?per_page=1`;
+    const commits = await metadata(endpoint);
+    if (Array.isArray(commits) && !commits.length) throw new ScanError({ key: "emptyRepository" });
+    sha = host === "gitlab.com" ? commits?.[0]?.id : commits?.[0]?.sha;
+  }
+  if (typeof sha !== "string" || !fullSha.test(sha)) throw new ScanError({ key: "invalidCommit" });
+  return sha;
+}
+
+function fileUrl(host: Host, name: string, sha: string, path: string) {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  switch (host) {
+    case "gitlab.com": return `https://gitlab.com/api/v4/projects/${encodeURIComponent(name)}/repository/files/${encodeURIComponent(path)}/raw?ref=${sha}`;
+    case "bitbucket.org": return `https://api.bitbucket.org/2.0/repositories/${name}/src/${sha}/${encoded}`;
+    case "gitee.com": return `https://gitee.com/api/v5/repos/${name}/raw/${encoded}?ref=${sha}`;
+    case "github.com": return `https://raw.githubusercontent.com/${name}/${sha}/${encoded}`;
+  }
+}
+
+export function evidenceUrl(host: Host, name: string, sha: string, path?: string, line?: number) {
+  const view = host === "bitbucket.org" ? "src" : (host === "gitlab.com" ? "-/" : "") + (path ? "blob" : "tree");
+  const suffix = path ? "/" + path.split("/").map(encodeURIComponent).join("/") : "";
+  const anchor = line ? (host === "bitbucket.org" ? "#lines-" : "#L") + line : "";
+  return `https://${host}/${name}/${view}/${sha}${suffix}${anchor}`;
+}
+
+async function readConfiguration(host: Host, name: string, sha: string, path: string, signal?: AbortSignal): Promise<RepositoryFile> {
   try {
-    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
-    const response = await request(`https://raw.githubusercontent.com/${name}/${sha}/${encodedPath}`, signal);
+    const response = await request(fileUrl(host, name, sha, path), signal);
 
     if (!response.ok) {
       cancelBody(response);
@@ -223,17 +282,17 @@ async function readConfiguration(name: string, sha: string, path: string, signal
   }
 }
 
-export function launchSourceReader(name: string, sha: string) {
+export function launchSourceReader(name: string, sha: string, host: Host = "github.com") {
   const signal = AbortSignal.timeout(requestTimeoutMs);
-  return (path: string) => readConfiguration(name, sha, path, signal);
+  return (path: string) => readConfiguration(host, name, sha, path, signal);
 }
 
 export async function fetchRepository(input: string): Promise<Repository> {
-  const { name, ref } = repositoryTarget(input);
-  const sha = await resolveCommit(name, ref);
+  const { host, name, ref } = repositoryTarget(input);
+  const sha = host === "github.com" ? await resolveCommit(name, ref) : await hostedCommit(host, name);
   const files = await Promise.all(
-    configurationPaths.map(async (path) => [path, await readConfiguration(name, sha, path)] as const),
+    configurationPaths.map(async (path) => [path, await readConfiguration(host, name, sha, path)] as const),
   );
 
-  return { name, sha, files: Object.fromEntries(files) };
+  return { host, name, sha, files: Object.fromEntries(files) };
 }

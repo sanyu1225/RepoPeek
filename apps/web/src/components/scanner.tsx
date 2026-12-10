@@ -5,11 +5,12 @@ import { useEffect, useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { readNpmPackage } from "@/lib/npm"
-import { fetchRepository, launchSourceReader } from "@/lib/github"
+import { evidenceUrl, type Host, fetchRepository, launchSourceReader } from "@/lib/github"
 import { analyze, exampleFiles } from "@repopeek/scanner"
 import { ScanError, type ScanMessage } from "@/lib/scan-message"
 
 type Report = {
+  host?: Host
   name: string
   sha?: string
   result: ReturnType<typeof analyze>
@@ -17,10 +18,10 @@ type Report = {
 
 const sampleResult = analyze(exampleFiles)
 
-function ScannerReport({ name, sha, result, preview = false }: Report & { preview?: boolean }) {
+function ScannerReport({ host = "github.com", name, sha, result, preview = false }: Report & { preview?: boolean }) {
   const t = useTranslations("Scanner")
   const message = useTranslations("ScanMessage")
-  const repoUrl = sha ? `https://github.com/${name}/tree/${sha}` : undefined
+  const repoUrl = sha ? evidenceUrl(host, name, sha) : undefined
   const coverage = { checked: 0, missing: 0, unavailable: 0 }
   for (const check of result.checks) coverage[check.status]++
   const incomplete = coverage.unavailable > 0
@@ -50,12 +51,10 @@ function ScannerReport({ name, sha, result, preview = false }: Report & { previe
         <ul className="findings">
           {findings.map(({ phase, title, path, detail, line, chain, dependency }, index) => {
             const source = line ? `${path}:${line}` : path
-            const encodedPath = path.split("/").map(encodeURIComponent).join("/")
-            const fragment = line ? `#L${line}` : ""
             const dependencyLabel = dependency && `${dependency.name}@${dependency.version}`
             const href = dependency
               ? `https://www.npmjs.com/package/${dependency.name}/v/${dependency.version}`
-              : sha && `https://github.com/${name}/blob/${sha}/${encodedPath}${fragment}`
+              : sha && evidenceUrl(host, name, sha, path, line)
             return (
               <li key={`${path}-${index}`}>
                 <span className="phase">{t(phase)}</span>
@@ -112,7 +111,7 @@ export function Scanner() {
     setScanning(true)
 
     try {
-      const { name, sha, files } = await fetchRepository(repository)
+      const { host, name, sha, files } = await fetchRepository(repository)
       const result = analyze(files)
       const [{ analyzeLaunch }, { analyzeDependencies }] = await Promise.all([
         import("@repopeek/scanner/launch"),
@@ -120,12 +119,12 @@ export function Scanner() {
       ])
       const manifest = files["package.json"]
       const [launch, dependencies] = await Promise.all([
-        analyzeLaunch(manifest, launchSourceReader(name, sha)),
-        analyzeDependencies(manifest, launchSourceReader(name, sha), readNpmPackage),
+        analyzeLaunch(manifest, launchSourceReader(name, sha, host)),
+        analyzeDependencies(manifest, launchSourceReader(name, sha, host), readNpmPackage),
       ])
       result.findings.push(...launch.findings, ...dependencies.findings)
       result.checks.push(...launch.checks, ...dependencies.checks)
-      setReport({ name, sha, result })
+      setReport({ host, name, sha, result })
     } catch (cause) {
       setError(cause instanceof ScanError ? cause.localized : { key: "scanFailed" })
     } finally {
