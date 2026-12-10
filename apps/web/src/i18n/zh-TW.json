@@ -8,11 +8,13 @@
     "intro": "Clone 前先看看這個 repo 有哪些指令會自動執行。",
     "scope": "檢查範圍",
     "editor": "開啟資料夾時的自動任務與終端機設定",
-    "install": "npm 安裝時會跑的腳本",
+    "install": "npm 安裝時會跑的腳本，以及它們帶入的本地 JavaScript",
     "container": "容器建立、啟動等階段的指令",
     "note": "RepoPeek 只在瀏覽器讀取指定設定檔，不會執行 repo 裡的程式碼。",
     "launch": "Node.js 啟動腳本",
-    "launchNote": "追蹤直接執行的 Node.js 指令，以及 Vite、Next.js 常見的開發入口。Shell 包裝、外部套件和執行時才決定的檔案可能不在範圍內。"
+    "launchNote": "追蹤直接執行的 Node.js 指令，以及 Vite、Next.js 常見的開發入口。Shell 包裝、外部套件和執行時才決定的檔案可能不在範圍內。",
+    "dependencies": "npm 套件原始碼",
+    "dependencyScope": "從 lockfile 選最多四個固定版本，優先檢查有安裝腳本的套件。"
   },
   "Access": {
     "title": "拿到連結，就能開始掃描",
@@ -58,7 +60,8 @@
     "partialReport": "部分檢查未完成",
     "partialEmpty": "沒有發現可疑設定，但有些項目還沒掃到。",
     "coverageComplete": "已完成指定項目的檢查",
-    "coverageCounts": "已檢查 {checked, number} 項，{missing, number} 個檔案不存在，{unavailable, number} 項未能確認。"
+    "coverageCounts": "已檢查 {checked, number} 項，{missing, number} 個檔案不存在，{unavailable, number} 項未能確認。",
+    "Dependency": "套件"
   },
   "ScanMessage": {
     "invalidRepository": "請貼上公開 GitHub repo 的網址，或輸入 owner/repo。",
@@ -96,6 +99,13 @@
     "terminalProfileTitle": "{platform} 終端機設定：{name}",
     "terminalProfileCommand": "這個設定使用可執行指令的 {flag} 參數。用這個設定開啟終端機時，可能會執行其中的指令。",
     "terminalDefaultCommand": "工作區將這個設定選為預設終端機。開啟預設終端機時，{flag} 可能會觸發執行指令。",
-    "launchFrameworkCoverage": "已檢查框架的常見入口。自訂入口、外掛在執行時的行為與產生的路由不在這次追蹤範圍內。"
+    "launchFrameworkCoverage": "已檢查框架的常見入口。自訂入口、外掛在執行時的行為與產生的路由不在這次追蹤範圍內。",
+    "launchShellPartial": "已追蹤這段 Shell 腳本中可辨識的指令。執行順序、變數展開或其他指令仍可能無法確認。",
+    "launchCrossTitle": "不同檔案出現網路請求與執行訊號",
+    "launchCross": "這條追蹤在 {network} 發現 fetch，另一個檔案使用與程式執行相關的 API。請複查兩者是否相連。",
+    "dependencyLock": "需要有固定套件版本的 npm package-lock.json。",
+    "dependencyCoverage": "部分鎖定套件不受支援、缺少 SHA-512，或超過套件數量上限。",
+    "dependencyArchive": "無法讀取或驗證鎖定版本的 npm 套件。",
+    "dependencyPartial": "這份 npm 套件只能檢查部分內容。"
   }
 }

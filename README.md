@@ -28,6 +28,8 @@ npm run typecheck
 npm run build
 ```
 
+Run `npm run test:e2e` with Chrome installed (or set `CHROME_PATH` to its executable) to verify npm archive scanning through the built web UI using local fixtures.
+
 Serve the generated `apps/web/out/` directory on a static host. No backend service is required.
 
 ## Scan scope
@@ -36,7 +38,9 @@ Use a repository URL or `owner/repo` to scan the default branch. To scan a speci
 
 RepoPeek pins the scan to a commit and reads root npm, VS Code, and Dev Container configuration files. VS Code checks include folder-open tasks and terminal profiles that pass shell command arguments, including profiles selected as the default in the workspace. When the scanner can locate a setting, the report links to its line at that commit. It reports the settings it recognizes and the checks it could not finish. It does not inspect every file or dependency. Live scans are subject to GitHub's availability and anonymous API limits.
 
-The startup trace follows direct Node.js scripts (including custom npm script names), Vite module entries referenced by the root index.html, and conventional Next.js root pages, layouts, and configuration. Traced sources can use JavaScript, TypeScript, JSX, or TSX. It flags files where fetch appears together with dynamic code evaluation or a child-process import for manual review. Framework results are partial. Custom routing, generated entry points, computed imports, and third-party code fall outside the trace. Reports distinguish checks that completed from items the scanner could not verify.
+The npm trace follows direct Node.js scripts and script aliases during install hooks and project startup. Startup coverage includes Vite module entries referenced by the root index.html, and conventional Next.js root pages, layouts, and configuration. Traced sources can use JavaScript, TypeScript, JSX, or TSX. It flags files where fetch appears together with dynamic code evaluation or a child-process import for manual review. The trace handles statically recognizable segments in shell chains and pipes, local custom Vite roots and config paths, and Next.js project directories. It correlates network and execution signals across files reached from the same script, without claiming that the signals are linked at runtime. Shell expansion, framework-generated routes and computed imports can leave checks incomplete.
+
+For npm lockfiles, the scanner reads at most four registry packages, prioritizing packages with install scripts, and verifies the archive SHA-512 against the lockfile. It checks up to 16 supported source files per package within size limits. Local files named in direct Node.js commands in preinstall, install, and postinstall scripts take priority over other archive entries. Unresolved hook commands are reported as incomplete. Unverified archives, unsupported package sources, and files beyond those limits are reported as incomplete. Reports distinguish checks that completed from items the scanner could not verify.
 
 ## Try the Chrome extension locally
 

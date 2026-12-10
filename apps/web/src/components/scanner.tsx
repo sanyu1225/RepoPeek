@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl"
 import { useEffect, useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { readNpmPackage } from "@/lib/npm"
 import { fetchRepository, launchSourceReader } from "@/lib/github"
 import { analyze, exampleFiles } from "@repopeek/scanner"
 import { ScanError, type ScanMessage } from "@/lib/scan-message"
@@ -47,10 +48,14 @@ function ScannerReport({ name, sha, result, preview = false }: Report & { previe
 
       {findings.length ? (
         <ul className="findings">
-          {findings.map(({ phase, title, path, detail, line, chain }, index) => {
+          {findings.map(({ phase, title, path, detail, line, chain, dependency }, index) => {
             const source = line ? `${path}:${line}` : path
             const encodedPath = path.split("/").map(encodeURIComponent).join("/")
             const fragment = line ? `#L${line}` : ""
+            const dependencyLabel = dependency && `${dependency.name}@${dependency.version}`
+            const href = dependency
+              ? `https://www.npmjs.com/package/${dependency.name}/v/${dependency.version}`
+              : sha && `https://github.com/${name}/blob/${sha}/${encodedPath}${fragment}`
             return (
               <li key={`${path}-${index}`}>
                 <span className="phase">{t(phase)}</span>
@@ -58,11 +63,9 @@ function ScannerReport({ name, sha, result, preview = false }: Report & { previe
                   <h3>{typeof title === "string" ? title : message(title.key, title.values)}</h3>
                   <p>{message(detail.key, detail.values)}</p>
                   {chain && <p><code>{chain.join(" → ")}</code></p>}
-                  {sha ? (
-                    <a href={`https://github.com/${name}/blob/${sha}/${encodedPath}${fragment}`}>
-                      <code>{source}</code>
-                    </a>
-                  ) : <code>{source}</code>}
+                  {dependencyLabel
+                    ? <p><a href={href}>{dependencyLabel}</a> <code>{source}</code></p>
+                    : href ? <a href={href}><code>{source}</code></a> : <code>{source}</code>}
                 </div>
               </li>
             )
@@ -111,10 +114,17 @@ export function Scanner() {
     try {
       const { name, sha, files } = await fetchRepository(repository)
       const result = analyze(files)
-      const { analyzeLaunch } = await import("@repopeek/scanner/launch")
-      const launch = await analyzeLaunch(files["package.json"], launchSourceReader(name, sha))
-      result.findings.push(...launch.findings)
-      result.checks.push(...launch.checks)
+      const [{ analyzeLaunch }, { analyzeDependencies }] = await Promise.all([
+        import("@repopeek/scanner/launch"),
+        import("@repopeek/scanner/dependencies"),
+      ])
+      const manifest = files["package.json"]
+      const [launch, dependencies] = await Promise.all([
+        analyzeLaunch(manifest, launchSourceReader(name, sha)),
+        analyzeDependencies(manifest, () => launchSourceReader(name, sha)("package-lock.json"), readNpmPackage),
+      ])
+      result.findings.push(...launch.findings, ...dependencies.findings)
+      result.checks.push(...launch.checks, ...dependencies.checks)
       setReport({ name, sha, result })
     } catch (cause) {
       setError(cause instanceof ScanError ? cause.localized : { key: "scanFailed" })

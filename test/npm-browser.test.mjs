@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
+import test from "node:test";
+import puppeteer from "puppeteer-core";
+
+const sha = "a".repeat(40);
+const registry = "https://registry.npmjs.org/hook-fixture/-/hook-fixture-1.0.0.tgz";
+const origin = "http://localhost:3477";
+const hooks = ["preinstall", "install", "postinstall"];
+
+// Make a regular-file tar archive entirely in memory, in deliberate entry order.
+function archive(entries) {
+  const chunks = [];
+  for (const [name, text] of entries) {
+    const body = Buffer.from(text);
+    const header = Buffer.alloc(512);
+    header.write("package/" + name);
+    header.write("0000644", 100);
+    header.write(body.length.toString(8).padStart(11, "0"), 124);
+    header.fill(32, 148, 156);
+    header.write("0", 156);
+    header.write("ustar", 257);
+    const sum = header.reduce((a, b) => a + b, 0);
+    header.write(sum.toString(8).padStart(6, "0") + "\0 ", 148);
+    chunks.push(header, body, Buffer.alloc((512 - body.length % 512) % 512));
+  }
+  return gzipSync(Buffer.concat([...chunks, Buffer.alloc(1024)]));
+}
+
+const tarball = archive([
+  ...Array.from({ length: 16 }, (_, i) => [`filler-${i}.js`, "export default 1"]),
+  ...hooks.map(hook => [`${hook}.js`, 'import "node:child_process";\nexport const sample = () => fetch("/fixture");']),
+  ["package.json", JSON.stringify({ scripts: Object.fromEntries(hooks.map(h => [h, `node ./${h}.js`])) })],
+]);
+
+test("browser verifies the locked archive and reports late install entries", async t => {
+  const browser = await puppeteer.launch(process.env.CHROME_PATH
+    ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
+  t.after(() => browser.close());
+  for (const valid of [true, false]) {
+    await t.test(valid ? "prioritizes all three hooks" : "rejects a mismatched digest", async () => {
+      const page = await browser.newPage();
+      try {
+        const hash = createHash("sha512").update(valid ? tarball : "different").digest("base64");
+        const files = {
+          "package.json": JSON.stringify({ dependencies: { "hook-fixture": "1.0.0" } }),
+          "package-lock.json": JSON.stringify({ packages: { "node_modules/hook-fixture": {
+            version: "1.0.0", integrity: "sha512-" + hash, resolved: "https://fixture.invalid/untrusted",
+          } } }),
+        };
+        let downloads = 0;
+        const unexpected = [];
+        await page.setRequestInterception(true);
+        page.on("request", async req => {
+          const url = new URL(req.url());
+          const headers = { "access-control-allow-origin": "*" };
+          if (url.origin === origin) {
+            const path = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+            const mime = { js: "text/javascript", css: "text/css", html: "text/html" };
+            try {
+              const body = await readFile(new URL("../apps/web/out/" + path, import.meta.url));
+              return req.respond({ body, contentType: mime[path.split(".").pop()] ?? "application/octet-stream" });
+            } catch { return req.respond({ status: 404 }); }
+          }
+          if (url.origin === "https://api.github.com" && url.pathname === "/repos/fixture/repo/commits")
+            return req.respond({ headers, body: JSON.stringify([{ sha }]) });
+          const prefix = `https://raw.githubusercontent.com/fixture/repo/${sha}/`;
+          if (req.url().startsWith(prefix)) {
+            const body = files[req.url().slice(prefix.length)];
+            return req.respond({ headers, status: body ? 200 : 404, body: body ?? "" });
+          }
+          if (req.url() === registry) {
+            downloads++;
+            return req.respond({ headers, body: tarball });
+          }
+          unexpected.push(req.url());
+          return req.abort();
+        });
+        await page.goto(origin);
+        await page.type("#repo-url", "fixture/repo");
+        await page.click(".scan-field button");
+        await page.waitForSelector(".report-coverage");
+        assert.deepEqual(unexpected, []);
+        assert.equal(downloads, 1);
+        const coverage = await page.$eval(".file-coverage", el => el.textContent);
+        const links = await page.$$eval('.findings a[href="https://www.npmjs.com/package/hook-fixture/v/1.0.0"]',
+          nodes => nodes.map(n => n.parentElement.textContent));
+        if (valid) {
+          assert.match(coverage, /Only part of this package archive/);
+          assert.equal(links.length, 3);
+          for (const hook of hooks) assert.ok(links.some(text => text.endsWith(hook + ".js:1")));
+        } else {
+          assert.match(coverage, /Could not read or verify the pinned npm archive/);
+          assert.deepEqual(links, []);
+        }
+      } finally { await page.close(); }
+    });
+  }
+});

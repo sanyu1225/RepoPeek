@@ -83,3 +83,69 @@ test("traces next dev into a TypeScript config and a conventional src/app page",
   assert.ok(result.checks.some(check => check.path === "next.config.ts" && check.status === "checked"));
   assert.ok(result.checks.some(check => check.reason?.key === "launchFrameworkCoverage"));
 });
+
+test("traces install hooks through npm aliases and keeps their findings distinct from startup", async () => {
+  const { paths, report } = launch({
+    postinstall: "npm run setup",
+    setup: "node scripts/setup.mjs",
+    start: "node scripts/setup.mjs",
+    prepare: "sh scripts/prepare.sh",
+  }, {
+    "scripts/setup.mjs": 'import "./check.mjs";',
+    "scripts/check.mjs": '// Harmless static fixture.\nimport { spawn } from "node:child_process";\nexport const example = () => fetch("/sample");',
+  });
+  const result = await report;
+
+  assert.equal(paths.filter(path => path === "scripts/check.mjs").length, 1);
+  assert.deepEqual(result.findings.map(({ phase, line, chain }) => ({ phase, line, chain })), [
+    { phase: "Install", line: 2, chain: ["npm install", "npm run postinstall", "npm run setup", "scripts/setup.mjs", "scripts/check.mjs"] },
+    { phase: "Run", line: 2, chain: ["npm run start", "scripts/setup.mjs", "scripts/check.mjs"] },
+  ]);
+  assert.ok(result.checks.some(check => check.path === "npm run prepare" && check.reason?.key === "launchUnsupported"));
+});
+
+test("an install script reaching its read limit leaves room for startup checks", async () => {
+  const imports = Array.from({ length: 30 }, (_, index) => `require("./file-${index}.js");`).join("\n");
+  const { paths, report } = launch(
+    { preinstall: "node install.js", start: "node start.js" },
+    { "install.js": imports, "start.js": "console.log('ready');" },
+  );
+  const result = await report;
+
+  assert.equal(paths.length, 19);
+  assert.ok(result.checks.some(check => check.path === "start.js" && check.status === "checked"));
+  assert.ok(result.checks.some(check => check.reason?.key === "launchLimit"));
+});
+
+test("traces supported shell segments and correlates signals across files in one script", async () => {
+  const { report } = launch({ start: 'echo "first; still one command" && node src/server.js || node fallback.js' }, {
+    "src/server.js": 'require("./net.js");\nrequire("./child.js");',
+    "src/net.js": 'exports.sample = () => fetch("/fixture");',
+    "src/child.js": 'const { spawn } = require("node:child_process");',
+    "fallback.js": 'console.log("ordinary fixture");',
+  });
+  const result = await report;
+  assert.ok(result.checks.some(check => check.path === "fallback.js" && check.status === "checked"));
+  assert.ok(result.checks.some(check => check.reason?.key === "launchShellPartial"));
+  assert.deepEqual(result.findings.map(({ path, line, detail }) => ({ path, line, detail })), [
+    { path: "src/child.js", line: 1, detail: { key: "launchCross", values: { network: "src/net.js:1" } } },
+  ]);
+});
+
+test("honors explicit local framework roots and Vite config paths", async () => {
+  const { paths, report } = launch(
+    { start: "vite sandbox --config config/vite.ts", dev: "next dev site" },
+    {
+      "sandbox/index.html": '<script type="module" src="/src/main.ts"></script>',
+      "sandbox/src/main.ts": 'console.log("example");',
+      "config/vite.ts": "export default {};",
+      "site/next.config.ts": "export default {};",
+      "site/app/page.tsx": "export default () => <p>Example</p>;",
+    },
+  );
+  const result = await report;
+  for (const path of ["sandbox/index.html", "sandbox/src/main.ts", "config/vite.ts", "site/next.config.ts"]) {
+    assert.ok(paths.includes(path), path);
+  }
+  assert.ok(result.checks.some(check => check.reason?.key === "launchFrameworkCoverage"));
+});

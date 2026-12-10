@@ -1,6 +1,6 @@
 import { parse, type ParserPlugin } from "@babel/parser";
 import { parse as parseHtml, type DefaultTreeAdapterTypes } from "parse5";
-import type { FileResult, ScanMessage, ScanReport } from "./index";
+import { installHooks, type FileResult, type ScanMessage, type ScanReport } from "./index";
 
 type SyntaxNode = {
   type: string;
@@ -13,6 +13,14 @@ const maxSources = 18;
 const maxDepth = 6;
 const maxScripts = 24;
 const maxImports = 24;
+
+type ScriptPhase = "Install" | "Run";
+type Evidence = { path: string; line: number; chain: string[] };
+type Trace = {
+  phase: ScriptPhase;
+  chain: string[];
+  signals: { network?: Evidence; evaluation?: Evidence; subprocess?: Evidence };
+};
 
 function isNode(value: unknown): value is SyntaxNode {
   return typeof value === "object" && value !== null &&
@@ -29,7 +37,7 @@ function stringLiteral(value: unknown) {
     : undefined;
 }
 
-function inspectSource(text: string, path: string) {
+export function inspectSource(text: string, path: string) {
   const plugins: ParserPlugin[] = ["estree"];
   if (/\.[cm]?tsx?$/.test(path)) plugins.push("typescript");
   if (/\.(?:js|jsx|tsx)$/.test(path)) plugins.push("jsx");
@@ -48,7 +56,7 @@ function inspectSource(text: string, path: string) {
 
   const imports: { specifier: string; commonJS: boolean }[] = [];
   let dynamic = false;
-  let network = false;
+  let network: number | undefined;
   let evaluation: number | undefined;
   let subprocess: number | undefined;
   const nodes = [root];
@@ -68,7 +76,7 @@ function inspectSource(text: string, path: string) {
       }
       if (specifier === undefined && (commonJS || node.type === "ImportExpression")) dynamic = true;
     }
-    if (call && identifier(node.callee, "fetch")) network = true;
+    if (call && identifier(node.callee, "fetch")) network = Math.min(network ?? Infinity, node.loc?.start.line ?? Infinity);
     if ((call && identifier(node.callee, "eval")) ||
         ((call || node.type === "NewExpression") && identifier(node.callee, "Function"))) {
       evaluation = Math.min(evaluation ?? Infinity, node.loc?.start.line ?? Infinity);
@@ -80,7 +88,7 @@ function inspectSource(text: string, path: string) {
       }
     }
   }
-  return { imports, dynamic, evaluation: network ? evaluation : undefined, subprocess: network ? subprocess : undefined };
+  return { imports, dynamic, network, evaluation, subprocess };
 }
 
 function localPath(specifier: string, importer = "") {
@@ -117,6 +125,35 @@ function htmlEntryPoints(text: string) {
   return scripts;
 }
 
+export function shellCommands(script: string) {
+  const commands: string[] = [];
+  let quote = "";
+  let start = 0;
+  let partial = false;
+  for (let index = 0; index < script.length; index++) {
+    const char = script[index];
+    if (char === "\\" && quote !== "'") { index++; continue; }
+    if (char === "'" || char === '"') {
+      if (!quote) quote = char;
+      else if (quote === char) quote = "";
+      continue;
+    }
+    if (quote) continue;
+    if ("$`(){}<>#".includes(char) || (char === "&" && script[index + 1] !== "&")) {
+      return { commands: [], partial: true };
+    }
+    if (char === ";" || char === "\n" || char === "|" || char === "&") {
+      partial = true;
+      commands.push(script.slice(start, index).trim());
+      if ((char === "|" || char === "&") && script[index + 1] === char) index++;
+      start = index + 1;
+    }
+  }
+  if (quote) return { commands: [], partial: true };
+  commands.push(script.slice(start).trim());
+  return { commands: commands.filter(Boolean).slice(0, 12), partial };
+}
+
 export async function analyzeLaunch<Reason extends ScanMessage>(
   manifest: FileResult<Reason> | undefined,
   read: (path: string) => Promise<FileResult<Reason>>,
@@ -134,29 +171,35 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
     return report;
   }
 
-  const installation = new Set(["preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"]);
-  const entries = new Map(Object.entries(scripts).filter(([name]) => !installation.has(name)));
+  const installation = new Set<string>(installHooks);
+  const entries = new Map(Object.entries(scripts));
   const reads = new Map<string, FileResult<Reason>>();
+  const phaseReads = { Install: new Set<string>(), Run: new Set<string>() };
   const problems = new Map<string, ScanReport<Reason>["checks"][number]>();
+  const sources = new Map<string, ReturnType<typeof inspectSource>>();
+  const recorded = { Install: new Set<string>(), Run: new Set<string>() };
+  const traversed = new Set<string>();
   const inspected = new Set<string>();
 
   function incomplete(path: string, reason: NonNullable<ScanReport<Reason>["checks"][number]["reason"]>) {
     problems.set(path, { path, status: "unavailable", reason });
   }
 
-  async function readCached(path: string) {
-    const cached = reads.get(path);
-    if (cached) return cached;
-    if (reads.size >= maxSources) {
+  async function readCached(path: string, phase: ScriptPhase) {
+    const paths = phaseReads[phase];
+    if (!paths.has(path) && paths.size >= maxSources) {
       incomplete(path, { key: "launchLimit" });
       return undefined;
     }
+    paths.add(path);
+    const cached = reads.get(path);
+    if (cached) return cached;
     const file = await read(path);
     reads.set(path, file);
     return file;
   }
 
-  async function visit(path: string, chain: string[], depth: number, commonJS: boolean, optional = false, bundled = false): Promise<void> {
+  async function visit(path: string, { phase, chain, signals }: Trace, depth: number, commonJS: boolean, optional = false, bundled = false): Promise<void> {
     if (depth > maxDepth) {
       incomplete(path, { key: "launchLimit" });
       return;
@@ -176,7 +219,7 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
 
     for (const candidate of candidates) {
       if (chain.includes(candidate)) return;
-      const file = await readCached(candidate);
+      const file = await readCached(candidate, phase);
       if (!file) return;
       if (file.status === "missing") continue;
       if (file.status === "unavailable") {
@@ -184,26 +227,35 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
         return;
       }
       const evidenceChain = [...chain, candidate];
-      const source = inspectSource(file.text, candidate);
+      if (!sources.has(candidate)) sources.set(candidate, inspectSource(file.text, candidate));
+      const source = sources.get(candidate);
       if (!source) {
         incomplete(candidate, { key: "launchParse" });
         return;
       }
-      if (!inspected.has(candidate)) {
-        inspected.add(candidate);
-        if (source.evaluation !== undefined) report.findings.push({
-          phase: "Run", path: candidate, line: source.evaluation, chain: evidenceChain,
+      inspected.add(candidate);
+      if (source.network !== undefined) signals.network ??= { path: candidate, line: source.network, chain: evidenceChain };
+      if (source.evaluation !== undefined) signals.evaluation ??= { path: candidate, line: source.evaluation, chain: evidenceChain };
+      if (source.subprocess !== undefined) signals.subprocess ??= { path: candidate, line: source.subprocess, chain: evidenceChain };
+      if (!recorded[phase].has(candidate)) {
+        recorded[phase].add(candidate);
+        if (source.network !== undefined && source.evaluation !== undefined) report.findings.push({
+          phase, path: candidate, line: source.evaluation, chain: evidenceChain,
           title: { key: "launchEvalTitle" }, detail: { key: "launchEval" },
         });
-        if (source.subprocess !== undefined) report.findings.push({
-          phase: "Run", path: candidate, line: source.subprocess, chain: evidenceChain,
+        if (source.network !== undefined && source.subprocess !== undefined) report.findings.push({
+          phase, path: candidate, line: source.subprocess, chain: evidenceChain,
           title: { key: "launchProcessTitle" }, detail: { key: "launchProcess" },
         });
+      }
+      const visitKey = `${phase}:${chain[0]}:${chain[1] ?? ""}:${bundled}:${candidate}`;
+      if (!traversed.has(visitKey)) {
+        traversed.add(visitKey);
         if (source.dynamic) incomplete(candidate, { key: "launchDynamic" });
         if (source.imports.length > maxImports) incomplete(candidate, { key: "launchLimit" });
         for (const dependency of source.imports.slice(0, maxImports)) {
           const target = localPath(dependency.specifier, candidate);
-          if (target) await visit(target, evidenceChain, depth + 1, dependency.commonJS, false, bundled);
+          if (target) await visit(target, { phase, chain: evidenceChain, signals }, depth + 1, dependency.commonJS, false, bundled);
           else incomplete(dependency.specifier, { key: "launchUnsupported" });
         }
       }
@@ -212,22 +264,24 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
     if (!optional) incomplete(path, { key: "launchMissing" });
   }
 
-  async function scanFramework(framework: "vite" | "next", chain: string[]) {
+  async function scanFramework(framework: "vite" | "next", trace: Trace, root = "", explicitConfig?: string) {
+    const { phase, chain, signals } = trace;
     const label = chain[chain.length - 1];
     incomplete(label, { key: "launchFrameworkCoverage" });
     const configs = framework === "vite"
       ? ["vite.config.js", "vite.config.ts", "vite.config.mjs", "vite.config.mts", "vite.config.cjs", "vite.config.cts"]
       : ["next.config.js", "next.config.mjs", "next.config.ts"];
-    for (const path of configs) await visit(path, chain, 0, false, true, true);
+    if (explicitConfig) await visit(explicitConfig, trace, 0, false, false, true);
+    else for (const path of configs) await visit(root + path, trace, 0, false, true, true);
 
     if (framework === "vite") {
-      const entry = "index.html";
-      const file = await readCached(entry);
+      const entry = root + "index.html";
+      const file = await readCached(entry, phase);
       if (file?.status === "read") {
         inspected.add(entry);
         for (const src of htmlEntryPoints(file.text)) {
           const target = !src.startsWith("//") && localPath(src.replace(/^\//, ""), entry);
-          if (target) await visit(target, [...chain, entry], 0, false, false, true);
+          if (target) await visit(target, { phase, chain: [...chain, entry], signals }, 0, false, false, true);
           else incomplete(entry, { key: "launchFrameworkCoverage" });
         }
       } else if (file?.status === "unavailable") {
@@ -242,13 +296,13 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
     for (const prefix of ["", "src/"]) {
       for (const entry of ["app/layout", "app/page", "pages/index"]) {
         for (const extension of ["tsx", "js"]) {
-          await visit(`${prefix}${entry}.${extension}`, chain, 0, false, true, true);
+          await visit(`${root}${prefix}${entry}.${extension}`, trace, 0, false, true, true);
         }
       }
     }
   }
 
-  async function run(name: string, chain: string[] = []) {
+  async function run(name: string, { phase, chain, signals }: Trace, directory = "") {
     const label = `npm run ${name}`;
     if (chain.includes(label) || chain.length > maxDepth) {
       incomplete(label, { key: "launchLimit" });
@@ -259,30 +313,73 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
       incomplete(label, { key: "launchUnsupported" });
       return;
     }
-    const alias = /^npm\s+run(?:-script)?\s+([\w:.-]+)$/.exec(script.trim());
-    if (alias) {
-      await run(alias[1], [...chain, label]);
-      return;
+    const trace = { phase, chain: [...chain, label], signals };
+    const { commands, partial } = shellCommands(script);
+    if (partial) incomplete(label, { key: "launchShellPartial" });
+    let cwd = directory;
+    for (const command of commands) {
+      const cd = /^cd\s+([\w./-]+)$/.exec(command);
+      const resolve = (path: string) => localPath(path, cwd + "_");
+      if (cd) {
+        const target = resolve(cd[1]);
+        if (!target) { incomplete(label, { key: "launchShellPartial" }); break; }
+        cwd = target + "/";
+        continue;
+      }
+      const alias = /^npm\s+run(?:-script)?\s+([\w:.-]+)$/.exec(command);
+      if (alias && !cwd) {
+        await run(alias[1], trace, cwd);
+        continue;
+      }
+      const vite = /^vite(?:\s+(?:dev|serve))?(?:\s+([\w./-]+))?(?:\s+(?:--config|-c)(?:=|\s+)([\w./-]+))?$/.exec(command);
+      const next = /^next\s+dev(?:\s+([\w./-]+))?$/.exec(command);
+      if (vite || next) {
+        const rootName = vite?.[1] ?? next?.[1];
+        const rootPath = rootName && rootName !== "." ? resolve(rootName) : undefined;
+        const config = vite?.[2] ? resolve(vite[2]) : undefined;
+        if (rootName?.startsWith("-") || rootName && rootName !== "." && !rootPath || vite?.[2] && !config) {
+          incomplete(label, { key: "launchUnsupported" });
+          continue;
+        }
+        await scanFramework(vite ? "vite" : "next", trace, rootPath ? rootPath + "/" : cwd, config);
+        continue;
+      }
+      const entry = /^node\s+(?:"([^"]+)"|'([^']+)'|([\w./-]+))(?:\s+[\w./-]+)*$/.exec(command);
+      const specifier = entry && (entry[1] ?? entry[2] ?? entry[3]);
+      const target = specifier && !specifier.startsWith("-") && resolve(specifier);
+      if (target) await visit(target, trace, 0, true);
+      else if (!partial) incomplete(label, { key: "launchUnsupported" });
     }
-    const framework = /^(?:vite(?:\s+(?:dev|serve))?|next\s+dev)$/.exec(script.trim());
-    if (framework) {
-      await scanFramework(framework[0].startsWith("vite") ? "vite" : "next", [...chain, label]);
-      return;
-    }
-    const entry = /^node\s+(?:"([^"]+)"|'([^']+)'|([\w./-]+))(?:\s+[\w./-]+)*$/.exec(script.trim());
-    const specifier = entry && (entry[1] ?? entry[2] ?? entry[3]);
-    const target = specifier && !specifier.startsWith("-") && localPath(specifier);
-    if (!target) {
-      incomplete(label, { key: "launchUnsupported" });
-      return;
-    }
-    await visit(target, [...chain, label], 0, true);
+    if (commands.length === 0 && !partial) incomplete(label, { key: "launchUnsupported" });
   }
 
+  async function traceScript(name: string, phase: ScriptPhase, chain: string[]) {
+    const signals: Trace["signals"] = {};
+    await run(name, { phase, chain, signals });
+    const network = signals.network;
+    if (!network) return;
+    for (const execution of [signals.evaluation, signals.subprocess]) {
+      if (!execution || network.path === execution.path) continue;
+      const key = `${phase}:${network.path}:${execution.path}:${execution.line}`;
+      if (crossFile.has(key)) continue;
+      crossFile.add(key);
+      report.findings.push({
+        phase, path: execution.path, line: execution.line, chain: execution.chain,
+        title: { key: "launchCrossTitle" },
+        detail: { key: "launchCross", values: { network: `${network.path}:${network.line}` } },
+      });
+    }
+  }
+
+  const crossFile = new Set<string>();
+  for (const hook of installHooks) {
+    if (entries.has(hook)) await traceScript(hook, "Install", ["npm install"]);
+  }
   // Check common launch entries first so large script lists don't exhaust the budget ahead of them.
-  const names = [...new Set(["start", "dev", "test", "build", ...entries.keys()])].filter(name => entries.has(name));
-  for (const name of names.slice(0, maxScripts)) await run(name);
-  if (!entries.has("start")) await visit("server.js", ["npm start"], 0, false, true);
+  const names = [...new Set(["start", "dev", "test", "build", ...entries.keys()])]
+    .filter(name => entries.has(name) && !installation.has(name));
+  for (const name of names.slice(0, maxScripts)) await traceScript(name, "Run", []);
+  if (!entries.has("start")) await visit("server.js", { phase: "Run", chain: ["npm start"], signals: {} }, 0, false, true);
   if (names.length > maxScripts) incomplete("package.json", { key: "launchLimit" });
   for (const path of inspected) if (!problems.has(path)) report.checks.push({ path, status: "checked" });
   report.checks.push(...problems.values());

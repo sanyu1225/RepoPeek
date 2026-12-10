@@ -8,11 +8,13 @@
     "intro": "See what a public GitHub repository is set to run before you clone.",
     "scope": "What we check",
     "editor": "Folder-open tasks and terminal profiles",
-    "install": "Install lifecycle scripts",
+    "install": "Install hooks and the local JavaScript they run",
     "container": "Lifecycle commands",
     "note": "Scans read selected files in your browser without running repository code.",
     "launch": "Node.js launch scripts",
-    "launchNote": "Follows direct Node.js scripts and common Vite and Next.js development entry points. Shell wrappers, external packages and runtime-selected files may be outside coverage."
+    "launchNote": "Follows direct Node.js scripts and common Vite and Next.js development entry points. Shell wrappers, external packages and runtime-selected files may be outside coverage.",
+    "dependencies": "npm package sources",
+    "dependencyScope": "Checks up to four lockfile-pinned npm packages, prioritizing install hooks."
   },
   "Access": {
     "title": "From link to scan",
@@ -40,7 +42,8 @@
     "partialReport": "Inspection incomplete",
     "partialEmpty": "No findings in the completed checks. Some checks are still incomplete.",
     "coverageComplete": "Selected checks complete",
-    "coverageCounts": "{checked, number} checked. {missing, number} files absent. {unavailable, number} items unverified."
+    "coverageCounts": "{checked, number} checked. {missing, number} files absent. {unavailable, number} items unverified.",
+    "Dependency": "Packages"
   },
   "ScanMessage": {
     "invalidRepository": "Enter a public GitHub repository URL or owner/repository.",
@@ -78,6 +81,13 @@
     "terminalProfileTitle": "{platform} terminal profile: {name}",
     "terminalProfileCommand": "This profile passes {flag}, a command-execution option. It may run a command when this profile opens.",
     "terminalDefaultCommand": "The workspace selects this profile as the default. Its {flag} option may run a command when a default terminal opens.",
-    "launchFrameworkCoverage": "Framework conventions were inspected. Custom entries, plugin behavior and generated routes are outside this trace."
+    "launchFrameworkCoverage": "Framework conventions were inspected. Custom entries, plugin behavior and generated routes are outside this trace.",
+    "launchShellPartial": "A supported part of this shell script was traced. Shell execution order, expansions or other commands remain unverified.",
+    "launchCrossTitle": "Network and execution signals in different files",
+    "launchCross": "A file in this trace uses fetch at {network}. Another file exposes an execution-related API. Review whether the code connects them.",
+    "dependencyLock": "A supported npm package-lock with pinned packages is required.",
+    "dependencyCoverage": "Some locked packages are unsupported, lack a SHA-512 hash, or exceed the package count limit.",
+    "dependencyArchive": "Could not read or verify the pinned npm archive.",
+    "dependencyPartial": "Only part of this package archive could be inspected."
   }
 }

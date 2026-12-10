@@ -57,6 +57,11 @@ export function ScannerPage({ locale }: { locale: Locale }) {
                 <p>{Home.launchNote}</p>
                 <code>npm run &lt;script&gt;</code>
               </li>
+              <li>
+                <h3>{Home.dependencies}</h3>
+                <p>{Home.dependencyScope}</p>
+                <code>package-lock.json</code>
+              </li>
             </ul>
             <p className="scope-note">{Home.note}</p>
           </aside>

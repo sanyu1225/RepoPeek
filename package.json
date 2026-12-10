@@ -2,16 +2,23 @@
   "name": "repopeek",
   "version": "0.1.0",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "dev": "npm run dev --workspace=@repopeek/web",
     "build": "npm run build --workspace=@repopeek/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "node test/run.mjs && npm test --workspace=@repopeek/browser-extension"
+    "test": "node test/run.mjs && npm test --workspace=@repopeek/browser-extension",
+    "test:e2e": "npm run build && node --test test/npm-browser.test.mjs"
   },
-  "engines": { "node": ">=20.9.0" },
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "devDependencies": {
     "@types/node": "^20",
+    "puppeteer-core": "^24.43.1",
     "typescript": "^5.9.0"
   }
 }

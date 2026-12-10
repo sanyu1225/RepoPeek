@@ -15,15 +15,18 @@ type RuleMessage = ScanMessage<
   "containerCommand" | "noFileResult" | "invalidJson" | "invalidJsonc" | "invalidFields" |
   "launchLimit" | "launchFrameworkCoverage" | "launchUnsupported" | "launchParse" | "launchDynamic" | "launchMissing" |
   "launchEvalTitle" | "launchEval" | "launchProcessTitle" | "launchProcess" |
-  "terminalProfileTitle" | "terminalProfileCommand" | "terminalDefaultCommand"
+  "terminalProfileTitle" | "terminalProfileCommand" | "terminalDefaultCommand" |
+  "launchShellPartial" | "launchCrossTitle" | "launchCross" |
+  "dependencyLock" | "dependencyCoverage" | "dependencyArchive" | "dependencyPartial"
 >;
 
 type Finding = {
-  phase: "Editor" | "Install" | "Container" | "Run";
+  phase: "Editor" | "Install" | "Container" | "Run" | "Dependency";
   title: string | RuleMessage;
   path: string;
   line?: number;
   chain?: string[];
+  dependency?: { name: string; version: string };
   detail: RuleMessage;
 };
 
@@ -54,7 +57,7 @@ const inspectors = {
   [containerPaths[1]]: containerFindings,
 };
 
-const installHooks = [
+export const installHooks = [
   "preinstall",
   "install",
   "postinstall",
@@ -62,7 +65,7 @@ const installHooks = [
   "preprepare",
   "prepare",
   "postprepare",
-];
+] as const;
 
 const containerHooks = [
   "initializeCommand",
