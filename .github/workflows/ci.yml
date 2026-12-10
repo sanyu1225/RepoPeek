@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      verify_hosted:
+        description: Test the currently deployed Web scanner
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build
+      - run: node --test test/npm-browser.test.mjs
+      - run: npm run test:chrome --workspace=@repopeek/browser-extension
+      - name: Verify the hosted Web scanner
+        if: inputs.verify_hosted
+        env:
+          REPOPEEK_TEST_SITE: https://repopeek.dev
+        run: node --test test/npm-browser.test.mjs
