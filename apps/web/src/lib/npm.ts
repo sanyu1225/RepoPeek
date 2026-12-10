@@ -7,21 +7,24 @@ const sourceLimit = 256 * 1024;
 const fileLimit = 16;
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
-async function readBytes(stream: ReadableStream<Uint8Array>, limit: number): Promise<Uint8Array<ArrayBuffer>> {
+async function readBytes(stream: ReadableStream<Uint8Array>, limit: number, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
   try {
     while (true) {
+      signal?.throwIfAborted();
       const { done, value } = await reader.read();
       if (done) break;
       length += value.length;
       if (length > limit) {
-        void reader.cancel().catch(() => {});
         throw new Error("Archive exceeds the read limit");
       }
       chunks.push(value);
     }
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error;
   } finally {
     reader.releaseLock();
   }
@@ -99,7 +102,7 @@ async function parseArchive(bytes: Uint8Array): Promise<PackageFiles> {
   return { files, partial, trace };
 }
 
-export async function readNpmPackage(dependency: LockedPackage): Promise<PackageFiles | undefined> {
+export async function readNpmPackage(dependency: LockedPackage, signal?: AbortSignal): Promise<PackageFiles | undefined> {
   const { name, version } = dependency;
   let { integrity } = dependency;
   if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name) ||
@@ -109,11 +112,13 @@ export async function readNpmPackage(dependency: LockedPackage): Promise<Package
   const base = segments.map(encodeURIComponent).join("/");
   const archive = encodeURIComponent(`${segments.at(-1)}-${version}.tgz`);
   try {
-    const options: RequestInit = { credentials: "omit", redirect: "error", signal: AbortSignal.timeout(10_000) };
+    signal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(10_000);
+    const options: RequestInit = { credentials: "omit", redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
     if (integrity === null) {
       const meta = await fetch(`https://registry.npmjs.org/${base}/${encodeURIComponent(version)}`, options);
       if (!meta.ok || !meta.body) return undefined;
-      const record = JSON.parse(decoder.decode(await readBytes(meta.body, sourceLimit)));
+      const record = JSON.parse(decoder.decode(await readBytes(meta.body, sourceLimit, signal)));
       if (record.name !== name || record.version !== version || typeof record.dist?.integrity !== "string" ||
           !/^sha512-[a-z\d+/]{86}==$/i.test(record.dist.integrity)) return undefined;
       integrity = record.dist.integrity;
@@ -123,10 +128,11 @@ export async function readNpmPackage(dependency: LockedPackage): Promise<Package
       void response.body?.cancel().catch(() => {});
       return undefined;
     }
-    const bytes = await readBytes(response.body, compressedLimit);
+    const bytes = await readBytes(response.body, compressedLimit, signal);
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-512", bytes));
+    signal?.throwIfAborted();
     if (`sha512-${btoa(String.fromCharCode(...digest))}` !== integrity) return undefined;
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-    return parseArchive(await readBytes(stream, expandedLimit));
+    return parseArchive(await readBytes(stream, expandedLimit, signal));
   } catch { return undefined; }
 }

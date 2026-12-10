@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fetchRepository, readWebSources } from "../src/lib/github";
+import { createRepositoryReader, fetchRepository, readWebSources } from "../src/lib/github";
 import { ScanError } from "../src/lib/scan-message";
 
 const sha = "a".repeat(40);
@@ -157,4 +157,138 @@ test("web discovery uses the pinned tree and permits a saved bundle larger than 
   assert.deepEqual(await result.read("large.js"), { status: "unavailable", reason: { key: "sizeLimit", values: { kilobytes: 1024 } } });
   assert.deepEqual(await result.read("../outside.js"), { status: "missing" });
   assert.deepEqual(calls, [`${api}/git/trees/${sha}?recursive=1`, `${raw}/${bundle}`]);
+});
+
+test("recovers a truncated tree through pinned subtree hashes and reuses identical subtree responses", async (t) => {
+  const child = "b".repeat(40);
+  const grandchild = "c".repeat(40);
+  const calls: string[] = [];
+  const document = { type: "blob", mode: "100644", size: 12 };
+  const directory = { type: "tree", mode: "040000", url: "https://fixture.invalid/untrusted" };
+  const trees = new Map([
+    [`${sha}?recursive=1`, { truncated: true, tree: [{ ...document, path: "index.html" }] }],
+    [sha, { truncated: false, tree: [
+      { ...directory, path: "docs", sha: child }, { ...directory, path: "mirror", sha: child },
+      { ...document, path: "index.html" },
+    ] }],
+    [child, { truncated: false, tree: [
+      { ...directory, path: "nested", sha: grandchild }, { ...document, path: "intro.html" },
+    ] }],
+    [grandchild, { truncated: false, tree: [{ ...document, path: "last.html" }] }],
+  ]);
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push(url);
+    assert.equal(init.redirect, "error");
+    if (url === `${raw}/mirror/nested/last.html`) return new Response("<p>Example</p>");
+    const prefix = `${api}/git/trees/`;
+    assert.ok(url.startsWith(prefix));
+    const tree = trees.get(url.slice(prefix.length));
+    assert.ok(tree);
+    return Response.json(tree);
+  });
+
+  const inventory = await readWebSources({ host: "github.com", name: repo, sha });
+  assert.equal(inventory.status, "read");
+  assert.equal(inventory.truncated, false);
+  assert.ok(inventory.paths.includes("docs/nested/last.html"));
+  assert.ok(inventory.paths.includes("mirror/intro.html"));
+  assert.deepEqual(await inventory.read("mirror/nested/last.html"), { status: "read", text: "<p>Example</p>" });
+  assert.deepEqual(calls, [`${api}/git/trees/${sha}?recursive=1`, `${api}/git/trees/${sha}`,
+    `${api}/git/trees/${child}`, `${api}/git/trees/${grandchild}`, `${raw}/mirror/nested/last.html`]);
+});
+
+test("falls back when recursive inventory exceeds the response limit", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url === `${api}/git/trees/${sha}?recursive=1`) {
+      return new Response(null, { headers: { "content-length": String(4 * 1024 * 1024 + 1) } });
+    }
+    assert.equal(url, `${api}/git/trees/${sha}`);
+    return Response.json({ truncated: false, tree: [{ path: "index.html", type: "blob", mode: "100644", size: 5 }] });
+  });
+
+  const inventory = await readWebSources({ host: "github.com", name: repo, sha });
+  assert.equal(inventory.status, "read");
+  assert.equal(inventory.truncated, false);
+  assert.deepEqual(inventory.paths, ["index.html"]);
+});
+
+test("marks incomplete subtrees while preserving files from the truncated recursive result", async (t) => {
+  const child = "b".repeat(40);
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url === `${api}/git/trees/${sha}?recursive=1`) {
+      return Response.json({ truncated: true, tree: [{ path: "docs/visible.js", type: "blob", mode: "100644", size: 2 }] });
+    }
+    if (url === `${api}/git/trees/${sha}`) {
+      return Response.json({ truncated: false, tree: [{ path: "docs", type: "tree", mode: "040000", sha: child }] });
+    }
+    assert.equal(url, `${api}/git/trees/${child}`);
+    return new Response(null, { status: 429 });
+  });
+
+  const inventory = await readWebSources({ host: "github.com", name: repo, sha });
+  assert.equal(inventory.status, "read");
+  assert.equal(inventory.truncated, true);
+  assert.ok(inventory.paths.includes("docs/visible.js"));
+  assert.deepEqual(await inventory.read("docs/unlisted.js"), { status: "unavailable", reason: { key: "webTreeTruncated" } });
+});
+
+test("bounds fallback subtree requests and preserves incomplete coverage", async (t) => {
+  let started = 0;
+  let running = 0;
+  let peak = 0;
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url === `${api}/git/trees/${sha}?recursive=1`) {
+      return Response.json({ truncated: true, tree: [] });
+    }
+    if (url === `${api}/git/trees/${sha}`) {
+      return Response.json({ truncated: false, tree: Array.from({ length: 80 }, (_, index) => ({
+        path: `docs-${index}`, type: "tree", mode: "040000", sha: index.toString(16).padStart(40, "0"),
+      })) });
+    }
+    started++;
+    peak = Math.max(peak, ++running);
+    await Promise.resolve();
+    running--;
+    return Response.json({ truncated: false, tree: [] });
+  });
+
+  const inventory = await readWebSources({ host: "github.com", name: repo, sha });
+  assert.equal(inventory.status, "read");
+  assert.equal(inventory.truncated, true);
+  assert.equal(started, 47);
+  assert.equal(peak, 4);
+});
+
+test("shares pinned file reads across consumers while enforcing their byte limits", async (t) => {
+  const text = "臺".repeat(100 * 1024);
+  const fetch = t.mock.method(globalThis, "fetch", async (url: string) => {
+    assert.equal(url, `${raw}/bundle.js`);
+    return new Response(text);
+  });
+  const read = createRepositoryReader({ host: "github.com", name: repo, sha });
+  const [launch, web] = await Promise.all([read("bundle.js"), read("bundle.js", 1024 * 1024)]);
+  assert.deepEqual(launch, { status: "unavailable", reason: { key: "sizeLimit", values: { kilobytes: 256 } } });
+  assert.deepEqual(web, { status: "read", text });
+  assert.deepEqual(await read("bundle.js", 1024 * 1024), web);
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("cancelling discovery aborts its outstanding fallback request", async (t) => {
+  const controller = new AbortController();
+  const calls: string[] = [];
+  let start!: () => void;
+  const started = new Promise<void>(resolve => { start = resolve; });
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push(url);
+    if (url === `${api}/git/trees/${sha}?recursive=1`) return Response.json({ truncated: true, tree: [] });
+    assert.equal(url, `${api}/git/trees/${sha}`);
+    start();
+    return new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason), { once: true }));
+  });
+
+  const result = readWebSources({ host: "github.com", name: repo, sha }, { signal: controller.signal });
+  await started;
+  controller.abort();
+  await assert.rejects(result, { name: "AbortError" });
+  assert.deepEqual(calls, [`${api}/git/trees/${sha}?recursive=1`, `${api}/git/trees/${sha}`]);
 });

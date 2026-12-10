@@ -14,18 +14,19 @@ type RuleMessage = ScanMessage<
   "installScript" | "automaticTask" | "taskPipe" | "unnamedTask" | "hostCommand" |
   "containerCommand" | "noFileResult" | "invalidJson" | "invalidJsonc" | "invalidFields" |
   "launchLimit" | "launchFrameworkCoverage" | "launchUnsupported" | "launchParse" | "launchDynamic" | "launchMissing" |
-  "launchEvalTitle" | "launchEval" | "launchProcessTitle" | "launchProcess" |
+  "launchEvalTitle" | "launchEval" | "launchResponseEvalTitle" | "launchResponseEval" | "launchProcessTitle" | "launchProcess" |
   "terminalProfileTitle" | "terminalProfileCommand" | "terminalDefaultCommand" |
   "processCallTitle" | "processCall" | "processCrossCall" | "processCrossImport" |
   "shellPipeTitle" | "shellPipe" | "launchShellPartial" | "launchCrossTitle" | "launchCross" |
   "registryIntegrity" | "dependencyLock" | "dependencyCoverage" | "dependencyArchive" | "dependencyPartial" |
   "dependencyAdvisoryTitle" | "dependencyAdvisoryExact" | "dependencyAdvisoryRange" | "dependencyAdvisoryLocked" | "dependencyAdvisoryUnresolved" |
-  "dependencyAdvisoryArchiveSkipped" |
-  "clipboardTitle" | "clipboardOverwrite" | "webScriptUnsupported" | "webScriptParse" | "webTreeTruncated"
+  "dependencyAdvisoryArchiveSkipped" | "dependencyAdvisoryCoverage" |
+  "clipboardTitle" | "clipboardOverwrite" | "webScriptUnsupported" | "webScriptParse" | "webTreeTruncated" |
+  "pythonUnsafeLoadTitle" | "pythonUnsafeLoad" | "pythonParse"
 >;
 
 type Finding = {
-  phase: "Editor" | "Install" | "Container" | "Run" | "Dependency" | "Web";
+  phase: "Editor" | "Install" | "Container" | "Run" | "Dependency" | "Web" | "Python";
   title: string | RuleMessage;
   path: string;
   line?: number;

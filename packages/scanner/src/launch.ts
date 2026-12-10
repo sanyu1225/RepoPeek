@@ -40,22 +40,23 @@ function stringLiteral(value: unknown) {
 
 type ProcessApi = "spawn" | "exec";
 type ModuleKind = "http" | "child_process" | "axios";
-type Binding = ModuleKind | ProcessApi | "method" | "local";
-type Scope = { parent?: Scope; bindings: Map<string, Binding>; functionScope?: boolean };
+type Binding = ModuleKind | ProcessApi | "httpMethod" | "axiosMethod" | "axiosNamespace" | "local";
+type Scope = { parent?: Scope; bindings: Map<string, { kind: Binding; immutable: boolean }>; functionScope?: boolean };
 const axiosMethods = new Set(["request", "get", "delete", "head", "options", "post", "put", "patch", "postForm", "putForm", "patchForm"]);
 
-function lookup(scope: Scope | undefined, name: unknown): Binding | undefined {
+function lookup(scope: Scope | undefined, name: unknown, onlyImmutable = false): Binding | undefined {
   if (typeof name !== "string") return;
   while (scope) {
-    if (scope.bindings.has(name)) return scope.bindings.get(name);
+    const binding = scope.bindings.get(name);
+    if (binding) return onlyImmutable && !binding.immutable ? undefined : binding.kind;
     scope = scope.parent;
   }
 }
 
-function bind(scope: Scope, pattern: unknown, kind: Binding = "local") {
+function bind(scope: Scope, pattern: unknown, kind: Binding = "local", immutable = false) {
   if (!isNode(pattern)) return;
-  if (pattern.type === "Identifier" && typeof pattern.name === "string") scope.bindings.set(pattern.name, kind);
-  if (pattern.type === "AssignmentPattern") bind(scope, pattern.left, kind);
+  if (pattern.type === "Identifier" && typeof pattern.name === "string") scope.bindings.set(pattern.name, { kind, immutable });
+  if (pattern.type === "AssignmentPattern") bind(scope, pattern.left, kind, immutable);
   if (pattern.type === "RestElement") bind(scope, pattern.argument);
   if (pattern.type === "ArrayPattern" && Array.isArray(pattern.elements))
     for (const element of pattern.elements) bind(scope, element);
@@ -75,23 +76,193 @@ function requiredModule(node: unknown, scope: Scope) {
       !lookup(scope, "require") && Array.isArray(node.arguments)) return knownModule(stringLiteral(node.arguments[0]));
 }
 
+function propertyName(node: unknown, computed: unknown) {
+  return !computed && isNode(node) && typeof node.name === "string" ? node.name : stringLiteral(node);
+}
+
 function memberBinding(module: Binding | undefined, node: unknown, computed: unknown): Binding | undefined {
-  const name = !computed && isNode(node) ? node.name ?? stringLiteral(node) : stringLiteral(node);
-  if (module === "http" && (name === "get" || name === "request")) return "method";
-  if (module === "axios" && typeof name === "string" && axiosMethods.has(name)) return "method";
+  const name = propertyName(node, computed);
+  if (module === "http" && (name === "get" || name === "request")) return "httpMethod";
+  if ((module === "axios" || module === "axiosNamespace") && name && axiosMethods.has(name)) return "axiosMethod";
   if (module === "child_process" && (name === "spawn" || name === "exec")) return name;
 }
 
-function resolveMember(node: unknown, scope: Scope) {
+function resolveMember(node: unknown, scope: Scope, onlyImmutable = false) {
   if (!isNode(node) || node.type !== "MemberExpression") return;
   const module = isNode(node.object) && node.object.type === "Identifier" ?
-    lookup(scope, node.object.name) : requiredModule(node.object, scope);
+    lookup(scope, node.object.name, onlyImmutable) : requiredModule(node.object, scope);
   return memberBinding(module, node.property, node.computed);
 }
 
-function resolveCallee(callee: unknown, scope: Scope) {
-  if (isNode(callee) && callee.type === "Identifier") return lookup(scope, callee.name);
-  return requiredModule(callee, scope) ?? resolveMember(callee, scope);
+function resolveCallee(callee: unknown, scope: Scope, onlyImmutable = false) {
+  if (isNode(callee) && callee.type === "Identifier") return lookup(scope, callee.name, onlyImmutable);
+  return requiredModule(callee, scope) ?? resolveMember(callee, scope, onlyImmutable);
+}
+
+function markMutation(scope: Scope, target: unknown) {
+  let node = target;
+  while (isNode(node) && node.type === "MemberExpression") node = node.object;
+  if (!isNode(node) || node.type !== "Identifier" || typeof node.name !== "string") return;
+  let current = scope;
+  for (;;) {
+    const binding = current.bindings.get(node.name);
+    if (binding) {
+      binding.immutable = false;
+      return;
+    }
+    if (!current.parent) break;
+    current = current.parent;
+  }
+  if (["fetch", "eval", "Function"].includes(node.name)) bind(current, node);
+}
+
+type ResponseValue = {
+  kind: "fetchPending" | "axiosPending" | "fetchResponse" | "axiosResponse" | "textPending" | "jsonPending" |
+    "httpResponse" | "httpChunk" | "json" | "body";
+  line: number;
+};
+
+const maxResponseDepth = 8;
+
+function received(value: ResponseValue | undefined): ResponseValue | undefined {
+  switch (value?.kind) {
+    case "fetchPending": return { kind: "fetchResponse", line: value.line };
+    case "axiosPending": return { kind: "axiosResponse", line: value.line };
+    case "textPending": return { kind: "body", line: value.line };
+    case "jsonPending": return { kind: "json", line: value.line };
+  }
+}
+
+function responseProperty(value: ResponseValue, property: string): ResponseValue | undefined {
+  if ((value.kind === "axiosResponse" && property === "data") || value.kind === "json") {
+    return { kind: "body", line: value.line };
+  }
+}
+
+// Track immutable values within a statement list. Unknown operations clear the trace instead of guessing.
+function findResponseEvaluation(blocks: SyntaxNode[], scopes: WeakMap<SyntaxNode, Scope>) {
+  type Values = Map<string, ResponseValue>;
+  let finding: { line: number; networkLine: number } | undefined;
+
+  function valueOf(expr: unknown, values: Values, depth = 0): ResponseValue | undefined {
+    if (!isNode(expr) || depth === maxResponseDepth) return;
+    const inner = (value: unknown) => valueOf(value, values, depth + 1);
+    if (expr.type === "Identifier" && typeof expr.name === "string") return values.get(expr.name);
+    if (expr.type === "AwaitExpression") return received(inner(expr.argument));
+    if (expr.type === "MemberExpression") {
+      const property = propertyName(expr.property, expr.computed);
+      const value = inner(expr.object);
+      if (value && property !== undefined) return responseProperty(value, property);
+    }
+    if (expr.type !== "CallExpression") return;
+    const scope = scopes.get(expr);
+    const line = expr.loc?.start.line;
+    if (!scope || line === undefined) return;
+    const binding = resolveCallee(expr.callee, scope, true);
+    if (binding === "axios" || binding === "axiosMethod") return { kind: "axiosPending", line };
+    if (identifier(expr.callee, "fetch") && !lookup(scope, "fetch")) return { kind: "fetchPending", line };
+    if (!isNode(expr.callee) || expr.callee.type !== "MemberExpression" || !Array.isArray(expr.arguments) || expr.arguments.length) return;
+    const method = propertyName(expr.callee.property, expr.callee.computed);
+    const value = inner(expr.callee.object);
+    if (value?.kind === "fetchResponse") {
+      if (method === "text") return { kind: "textPending", line: value.line };
+      if (method === "json") return { kind: "jsonPending", line: value.line };
+    }
+    if (value?.kind === "httpChunk" && method === "toString") return { kind: "body", line: value.line };
+  }
+
+  function inspectCallback(callback: unknown, parameter: ResponseValue, depth: number) {
+    if (depth >= maxResponseDepth || !isNode(callback) ||
+        !["FunctionExpression", "ArrowFunctionExpression"].includes(callback.type) ||
+        !Array.isArray(callback.params) || callback.params.length !== 1 || !isNode(callback.params[0]) ||
+        callback.params[0].type !== "Identifier" || typeof callback.params[0].name !== "string" || !isNode(callback.body)) return;
+    const values = new Map([[callback.params[0].name, parameter]]);
+    if (callback.body.type === "BlockStatement") inspectBlock(callback.body, values, depth);
+    else inspectExpression(callback.body, values, depth);
+  }
+
+  function inspectExpression(expr: unknown, values: Values, depth: number) {
+    if (depth >= maxResponseDepth) return;
+    // Recognize a dynamic constructor even when it is called immediately.
+    let node = expr;
+    while (isNode(node) && node.type === "AwaitExpression") node = node.argument;
+    while (isNode(node) && node.type === "CallExpression" && isNode(node.callee) &&
+           ["CallExpression", "NewExpression"].includes(node.callee.type)) node = node.callee;
+    if (!isNode(node) || !["CallExpression", "NewExpression"].includes(node.type) || !Array.isArray(node.arguments)) return;
+    const scope = scopes.get(node);
+    const line = node.loc?.start.line;
+    if (!scope || line === undefined) return;
+    const { callee } = node;
+    const args = node.arguments;
+    const usesEval = node.type === "CallExpression" && identifier(callee, "eval") && !lookup(scope, "eval") && args.length === 1;
+    const usesFunction = identifier(callee, "Function") && !lookup(scope, "Function") &&
+      args.length > 0 && args.slice(0, -1).every(arg => stringLiteral(arg) !== undefined);
+    if (usesEval || usesFunction) {
+      const argument = valueOf(args[args.length - 1], values);
+      if (argument?.kind === "body" && (!finding || line < finding.line)) finding = { line, networkLine: argument.line };
+      return;
+    }
+    if (node.type !== "CallExpression") return;
+    if (resolveCallee(callee, scope, true) === "httpMethod") {
+      inspectCallback(args[args.length - 1], { kind: "httpResponse", line }, depth + 1);
+      return;
+    }
+    if (!isNode(callee) || callee.type !== "MemberExpression") return;
+    inspectExpression(callee.object, values, depth + 1);
+    const method = propertyName(callee.property, callee.computed);
+    const source = valueOf(callee.object, values);
+    if (method === "then") {
+      const value = received(source);
+      if (value) inspectCallback(args[0], value, depth + 1);
+    } else if ((method === "on" || method === "once") && source?.kind === "httpResponse" && stringLiteral(args[0]) === "data") {
+      inspectCallback(args[1], { kind: "httpChunk", line: source.line }, depth + 1);
+    }
+  }
+
+  function bindValue(pattern: unknown, value: ResponseValue, values: Values) {
+    if (!isNode(pattern)) return;
+    if (pattern.type === "Identifier" && typeof pattern.name === "string") values.set(pattern.name, value);
+    if (pattern.type !== "ObjectPattern" || !Array.isArray(pattern.properties)) return;
+    for (const item of pattern.properties) {
+      if (!isNode(item) || item.type !== "Property" || !isNode(item.value) ||
+          item.value.type !== "Identifier" || typeof item.value.name !== "string" ||
+          propertyName(item.key, item.computed) === undefined) {
+        values.clear();
+        return;
+      }
+      const property = propertyName(item.key, item.computed);
+      const result = property === undefined ? undefined : responseProperty(value, property);
+      if (result) values.set(item.value.name, result);
+    }
+  }
+
+  function inspectBlock(block: SyntaxNode, values: Values, depth: number) {
+    if (!Array.isArray(block.body)) return;
+    for (const statement of block.body) {
+      if (!isNode(statement)) continue;
+      if (statement.type === "VariableDeclaration" && statement.kind === "const" && Array.isArray(statement.declarations)) {
+        for (const declaration of statement.declarations) {
+          if (!isNode(declaration) || !isNode(declaration.init)) continue;
+          const { id, init } = declaration;
+          inspectExpression(init, values, depth);
+          const value = valueOf(init, values);
+          if (value) bindValue(id, value, values);
+          else if (init.type !== "Literal" && init.type !== "Identifier") values.clear();
+        }
+        continue;
+      }
+      if (statement.type === "ExpressionStatement") inspectExpression(statement.expression, values, depth);
+      if (statement.type === "ReturnStatement") {
+        inspectExpression(statement.argument, values, depth);
+        return;
+      }
+      if (["ThrowStatement", "BreakStatement", "ContinueStatement"].includes(statement.type)) return;
+      if (!["EmptyStatement", "FunctionDeclaration"].includes(statement.type)) values.clear();
+    }
+  }
+
+  for (const block of blocks) inspectBlock(block, new Map(), 0);
+  return finding;
 }
 
 export function inspectSource(text: string, path: string) {
@@ -119,7 +290,10 @@ export function inspectSource(text: string, path: string) {
   const processCalls = new Map<ProcessApi, number>();
   const scopeRoot: Scope = { bindings: new Map(), functionScope: true };
   const calls: { node: SyntaxNode; scope: Scope }[] = [];
-  const declarations: { node: SyntaxNode; scope: Scope; target: Scope }[] = [];
+  const declarations: { node: SyntaxNode; scope: Scope; target: Scope; immutable: boolean }[] = [];
+  const mutations: { scope: Scope; target: unknown }[] = [];
+  const scopes = new WeakMap<SyntaxNode, Scope>();
+  const blocks: SyntaxNode[] = [];
   const nodes = [{ node: root, scope: scopeRoot }];
   while (nodes.length) {
     const current = nodes.pop()!;
@@ -134,19 +308,27 @@ export function inspectSource(text: string, path: string) {
         if (Array.isArray(node.params)) for (const param of node.params) bind(scope, param);
       } else if (node.type === "CatchClause") bind(scope, node.param);
     }
+    scopes.set(node, scope);
+    if (node.type === "Program" || node.type === "BlockStatement") blocks.push(node);
+    if (node.type === "AssignmentExpression") mutations.push({ scope, target: node.left });
+    if (node.type === "UpdateExpression" || node.type === "UnaryExpression" && node.operator === "delete") {
+      mutations.push({ scope, target: node.argument });
+    }
     if (node.type === "VariableDeclaration" && Array.isArray(node.declarations)) {
       let target = scope;
       while (node.kind === "var" && !target.functionScope && target.parent) target = target.parent;
       for (const decl of node.declarations) if (isNode(decl)) {
         bind(target, decl.id);
-        declarations.push({ node: decl, scope, target });
+        declarations.push({ node: decl, scope, target, immutable: node.kind === "const" });
       }
     }
     if (node.type === "ImportDeclaration" && Array.isArray(node.specifiers)) {
       for (const spec of node.specifiers) if (isNode(spec)) {
         const module = node.importKind !== "type" && spec.importKind !== "type" ? knownModule(stringLiteral(node.source)) : undefined;
         const namespace = spec.type !== "ImportSpecifier" || identifier(spec.imported, "default");
-        bind(scope, spec.local, namespace ? module : memberBinding(module, spec.imported, false));
+        const binding = module === "axios" && spec.type === "ImportNamespaceSpecifier" ? "axiosNamespace" :
+          namespace ? module : memberBinding(module, spec.imported, false);
+        bind(scope, spec.local, binding, true);
       }
     }
     const call = node.type === "CallExpression";
@@ -176,28 +358,32 @@ export function inspectSource(text: string, path: string) {
       }
     }
   }
-  for (const { node, scope, target } of declarations) {
+  for (const { node, scope, target, immutable } of declarations) {
     const module = requiredModule(node.init, scope);
     if (!module) continue;
     if (isNode(node.id) && node.id.type === "ObjectPattern" && Array.isArray(node.id.properties)) {
       for (const prop of node.id.properties) {
-        if (isNode(prop)) bind(target, prop.value, memberBinding(module, prop.key, prop.computed));
+        if (isNode(prop)) bind(target, prop.value, memberBinding(module, prop.key, prop.computed), immutable);
       }
-    } else bind(target, node.id, module);
+    } else bind(target, node.id, module, immutable);
   }
-  for (const { node, scope, target } of declarations) {
+  for (const { scope, target } of mutations) markMutation(scope, target);
+  for (const { node, scope, target, immutable } of declarations) {
     const binding = resolveMember(node.init, scope);
-    if (binding) bind(target, node.id, binding);
+    if (binding) bind(target, node.id, binding, immutable && resolveMember(node.init, scope, true) === binding);
   }
   for (const { node, scope } of calls) {
     const callee = node.callee;
     const line = node.loc?.start.line ?? Infinity;
     if (requiredModule(node, scope) === "child_process") subprocess = Math.min(subprocess ?? Infinity, line);
     const binding = resolveCallee(callee, scope);
-    if (binding === "method" || binding === "axios") network = Math.min(network ?? Infinity, line);
+    if (binding === "httpMethod" || binding === "axiosMethod" || binding === "axios" || binding === "axiosNamespace") {
+      network = Math.min(network ?? Infinity, line);
+    }
     if (binding === "spawn" || binding === "exec") processCalls.set(binding, Math.min(processCalls.get(binding) ?? Infinity, line));
   }
-  return { imports, dynamic, network, evaluation, subprocess, processCalls };
+  const responseEvaluation = network === undefined || evaluation === undefined ? undefined : findResponseEvaluation(blocks, scopes);
+  return { imports, dynamic, network, evaluation, subprocess, processCalls, responseEvaluation };
 }
 
 function localPath(specifier: string, importer = "") {
@@ -361,7 +547,12 @@ export async function analyzeLaunch<Reason extends ScanMessage>(
       }
       if (!recorded[phase].has(candidate)) {
         recorded[phase].add(candidate);
-        if (source.network !== undefined && source.evaluation !== undefined) report.findings.push({
+        if (source.responseEvaluation) report.findings.push({
+          phase, path: candidate, line: source.responseEvaluation.line, chain: evidenceChain,
+          title: { key: "launchResponseEvalTitle" },
+          detail: { key: "launchResponseEval", values: { network: `${candidate}:${source.responseEvaluation.networkLine}` } },
+        });
+        else if (source.network !== undefined && source.evaluation !== undefined) report.findings.push({
           phase, path: candidate, line: source.evaluation, chain: evidenceChain,
           title: { key: "launchEvalTitle" }, detail: { key: "launchEval" },
         });

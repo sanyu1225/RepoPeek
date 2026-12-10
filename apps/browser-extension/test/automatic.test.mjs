@@ -12,6 +12,7 @@ test("automatic scan is opt-in and returns evidence pinned to the scanned commit
   let limited = false;
   let treeLimited = false;
   let savedPage = false;
+  let responseFlow = false;
   let listener;
   const requests = [];
   vm.runInNewContext(bundle.outputFiles[0].text, {
@@ -30,6 +31,11 @@ test("automatic scan is opt-in and returns evidence pinned to the scanned commit
         ] : [] });
       }
       assert.ok(url.startsWith("https://raw.githubusercontent.com/team/demo/" + sha + "/"));
+      if (responseFlow) {
+        if (url.endsWith("/package.json")) return Response.json({ scripts: { prepare: "node start.js" } });
+        if (url.endsWith("/start.js")) return new Response('const body = await (await fetch("/example")).text();\neval(body);');
+        return new Response(null, { status: 404 });
+      }
       if (savedPage) {
         if (url.endsWith("/saved.html")) return new Response('<script src="assets/saved.js.download"></script>');
         if (url.endsWith("/assets/saved.js.download")) return new Response([
@@ -82,6 +88,19 @@ test("automatic scan is opt-in and returns evidence pinned to the scanned commit
     scan: "1",
     path: "assets/saved.js.download",
     rule: "clipboardOverwrite",
+    line: "2",
+  });
+
+  sha = "d".repeat(40);
+  savedPage = false;
+  responseFlow = true;
+  const responseWarning = await run();
+  assert.equal(responseWarning.rule, "launchResponseEval");
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(new URL(responseWarning.report).hash.slice(1))), {
+    repo: "https://github.com/team/demo/commit/" + sha,
+    scan: "1",
+    path: "start.js",
+    rule: "launchResponseEval",
     line: "2",
   });
 });

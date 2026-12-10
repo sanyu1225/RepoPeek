@@ -11,6 +11,8 @@ const packageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const packageVersion = /^\d+\.\d+\.\d+(?:-[a-z\d.-]+)?(?:\+[a-z\d.-]+)?$/i;
 const directFields = ["dependencies", "optionalDependencies", "devDependencies"];
 const declaredFields = [...directFields, "peerDependencies"];
+const advisoryNames = new Set(npmAdvisories.map(advisory => advisory.name));
+const advisoryVersions = new Set(npmAdvisories.map(({ name, version }) => `${name}@${version}`));
 
 type LockEntry = NonNullable<ReturnType<typeof parseLock>>[number];
 
@@ -45,17 +47,33 @@ function checkAdvisories<Reason extends ScanMessage>(
   lockPath: LockPath,
   lockText?: string,
 ) {
-  const manifestTree = objectTree(manifestText);
+  const lockedMatches = new Map<string, LockEntry>();
+  for (const entry of packages) {
+    const data = object(entry.metadata);
+    const name = data?.name ?? entry.name;
+    if (data?.link === true || typeof name !== "string" || typeof data?.version !== "string") continue;
+    const key = `${name}@${data.version}`;
+    if (advisoryVersions.has(key) && !lockedMatches.has(key)) lockedMatches.set(key, entry);
+  }
+  const declarations = declaredFields.flatMap(field => Object.entries(object(config[field]) ?? {}).flatMap(([declaredName, requirement]) => {
+    // npm aliases declare the actual package name after the npm: prefix.
+    const alias = typeof requirement === "string" && /^npm:((?:@[^/]+\/)?[^@]+)(?:@(.*))?$/.exec(requirement);
+    const name = alias ? alias[1] : declaredName;
+    if (!advisoryNames.has(name)) return [];
+    const specifier = alias ? alias[2] : requirement;
+    const range = typeof specifier === "string" && specifier.length <= 256 ? validRange(specifier) : null;
+    return [{ field, declaredName, name, requirement, range }];
+  }));
+  if (!lockedMatches.size && !declarations.length) return;
+
+  const manifestTree = declarations.length ? objectTree(manifestText) : undefined;
   const lockTree = lockPath === lockfiles.npm && lockText ? objectTree(lockText) : undefined;
   const topLevel = new Map(packages.filter(entry => entry.packageKey && entry.top).map(entry => [entry.name, entry]));
-  const unresolvedNames: string[] = [];
+  const unresolvedNames = new Set<string>();
   for (const advisory of npmAdvisories) {
     const { name, version, id, url } = advisory;
     const title = { key: "dependencyAdvisoryTitle" as const, values: { name, version } };
-    const locked = packages.find(({ name: entryName, metadata }) => {
-      const data = object(metadata);
-      return data?.link !== true && (data?.name ?? entryName) === name && data?.version === version;
-    });
+    const locked = lockedMatches.get(`${name}@${version}`);
     if (locked) {
       const node = locked.packageKey ? propertyAt(lockTree, ["packages", locked.packageKey, "version"]) : undefined;
       const line = lockText ? lineNumber(lockText, node) : undefined;
@@ -66,37 +84,31 @@ function checkAdvisories<Reason extends ScanMessage>(
 
     let match: { line?: number; requirement: string; exact: boolean } | undefined;
     let unresolved = false;
-    for (const field of declaredFields) {
-      for (const [declaredName, requirement] of Object.entries(object(config[field]) ?? {})) {
-        // npm aliases declare the actual package name after the npm: prefix.
-        const alias = typeof requirement === "string" && /^npm:((?:@[^/]+\/)?[^@]+)(?:@(.*))?$/.exec(requirement);
-        if ((alias ? alias[1] : declaredName) !== name) continue;
-        const specifier = alias ? alias[2] : requirement;
-        const range = typeof specifier === "string" && specifier.length <= 256 ? validRange(specifier) : null;
-        if (range === null) {
-          unresolved = true;
-          continue;
-        }
-        if (!satisfies(version, range) || match?.exact) continue;
-        const lockedRequirement = propertyAt(lockTree, ["packages", "", field, declaredName]);
-        const direct = object(topLevel.get(declaredName)?.metadata);
-        if (lockedRequirement?.type === "string" && lockedRequirement.value === requirement &&
-            direct?.link !== true && (direct?.name ?? declaredName) === name &&
-            typeof direct?.version === "string" && satisfies(direct.version, range) && direct.version !== version) continue;
-        const node = propertyAt(manifestTree, [field, declaredName]);
-        match = { line: lineNumber(manifestText, node), requirement: String(requirement), exact: range === version };
+    for (const { field, declaredName, name: declaredPackage, requirement, range } of declarations) {
+      if (declaredPackage !== name) continue;
+      if (range === null) {
+        unresolved = true;
+        continue;
       }
+      if (!satisfies(version, range) || match?.exact) continue;
+      const lockedRequirement = propertyAt(lockTree, ["packages", "", field, declaredName]);
+      const direct = object(topLevel.get(declaredName)?.metadata);
+      if (lockedRequirement?.type === "string" && lockedRequirement.value === requirement &&
+          direct?.link !== true && (direct?.name ?? declaredName) === name &&
+          typeof direct?.version === "string" && satisfies(direct.version, range) && direct.version !== version) continue;
+      const node = propertyAt(manifestTree, [field, declaredName]);
+      match = { line: lineNumber(manifestText, node), requirement: String(requirement), exact: range === version };
     }
     if (match) {
       const { line, exact, requirement } = match;
       report.findings.push({ phase: "Dependency", path: "package.json", line, title, advisory: { id, url },
         detail: exact ? { key: "dependencyAdvisoryExact" } : { key: "dependencyAdvisoryRange", values: { range: requirement } } });
     } else if (unresolved) {
-      unresolvedNames.push(name);
+      unresolvedNames.add(name);
     }
   }
-  if (unresolvedNames.length) report.checks.push({ path: "package.json", status: "unavailable",
-    reason: { key: "dependencyAdvisoryUnresolved", values: { name: unresolvedNames.join(", ") } } });
+  if (unresolvedNames.size) report.checks.push({ path: "package.json", status: "unavailable",
+    reason: { key: "dependencyAdvisoryUnresolved", values: { name: [...unresolvedNames].join(", ") } } });
 }
 
 function parse(text: string) {
@@ -112,11 +124,15 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
   const report: ScanReport<Reason> = { findings: [], checks: [] };
   const config = manifest?.status === "read" ? parse(manifest.text) : undefined;
   if (manifest?.status !== "read" || !config) return report;
+  const advisoryCheck = { path: "package.json", status: "checked", reason: {
+    key: "dependencyAdvisoryCoverage", values: { count: npmAdvisories.length },
+  } } as const;
   const direct = new Set(directFields.flatMap(
     field => Object.keys(object(config?.[field]) ?? {}),
   ));
   if (!direct.size) {
     checkAdvisories(report, config, manifest.text, [], lockfiles.npm);
+    report.checks.push(advisoryCheck);
     return report;
   }
 
@@ -137,6 +153,7 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
       path: lock.status === "missing" ? paths.join(" / ") : path, status: "unavailable",
       reason: lock.status === "unavailable" ? lock.reason : { key: "dependencyLock" },
     });
+    report.checks.push(advisoryCheck);
     return report;
   }
 
@@ -169,7 +186,7 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
   const ordered = [...candidates.values()].sort((a, b) => b.priority - a.priority);
   // A small, explicit cap keeps a browser scan from downloading an entire dependency tree.
   const available = ordered.filter(({ dependency }) => {
-    if (!npmAdvisories.some(advisory => advisory.name === dependency.name && advisory.version === dependency.version)) return true;
+    if (!advisoryVersions.has(`${dependency.name}@${dependency.version}`)) return true;
     report.checks.push({ path: `${dependency.name}@${dependency.version}`, status: "unavailable",
       reason: { key: "dependencyAdvisoryArchiveSkipped" } });
     return false;
@@ -229,5 +246,6 @@ export async function analyzeDependencies<Reason extends ScanMessage>(
       ? { path: label, status: "unavailable", reason: { key: "dependencyPartial" } }
       : { path: label, status: "checked" });
   }
+  report.checks.push(advisoryCheck);
   return report;
 }

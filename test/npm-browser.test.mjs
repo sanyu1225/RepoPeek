@@ -7,7 +7,8 @@ import puppeteer from "puppeteer-core";
 
 const sha = "a".repeat(40);
 const registry = "https://registry.npmjs.org/hook-fixture/-/hook-fixture-1.0.0.tgz";
-const origin = "http://localhost:3477";
+const hostedSite = process.env.REPOPEEK_TEST_SITE;
+const origin = hostedSite ? new URL(hostedSite).origin : "http://localhost:3477";
 const hooks = ["preinstall", "install", "postinstall"];
 
 // Make a regular-file tar archive entirely in memory, in deliberate entry order.
@@ -48,7 +49,7 @@ test("browser verifies the locked archive and reports late install entries", asy
   t.after(() => browser.close());
   for (const format of ["npm", "pnpm", "yarn-classic", "yarn-modern", "bad-digest", "advisory-no-lock"]) {
     const valid = format !== "bad-digest";
-    await t.test(format, async () => {
+    await t.test(format, { timeout: 45_000 }, async () => {
       const page = await browser.newPage();
       // This fixture serves the English export and checks its localized report text.
       await page.evaluateOnNewDocument(() => Object.defineProperty(navigator, "languages", { get: () => ["en-US"] }));
@@ -84,15 +85,20 @@ test("browser verifies the locked archive and reports late install entries", asy
             scripts: { start: 'concurrently "react-app-rewired start" "node server.js"' },
           }, null, 2);
           files["server.js"] = "module.exports = {}";
-          files["src/index.js"] = 'fetch("/example");\nnew Function("return 1");';
+          files["src/index.js"] = 'const data = await (await fetch("/example")).text();\neval(data);';
+          files["Home.py"] = 'import pickle\npickle.load(open("model.pkl", "rb"))\n';
         }
         let downloads = 0;
         const unexpected = [];
+        let holdCommit = !hostedSite && format === "advisory-no-lock";
+        let receiveHeldCommit;
+        const heldCommit = new Promise(resolve => { receiveHeldCommit = resolve; });
         await page.setRequestInterception(true);
         page.on("request", async req => {
           const url = new URL(req.url());
           const headers = { "access-control-allow-origin": "*" };
           if (url.origin === origin) {
+            if (hostedSite) return req.continue();
             const path = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
             const mime = { js: "text/javascript", css: "text/css", html: "text/html" };
             try {
@@ -100,8 +106,17 @@ test("browser verifies the locked archive and reports late install entries", asy
               return req.respond({ body, contentType: mime[path.split(".").pop()] ?? "application/octet-stream" });
             } catch { return req.respond({ status: 404 }); }
           }
-          if (url.origin === "https://api.github.com" && url.pathname === "/repos/fixture/repo/commits")
+          if (hostedSite && url.origin === "https://static.cloudflareinsights.com" && url.pathname.startsWith("/beacon.min.js")) {
+            return req.respond({ status: 204 });
+          }
+          if (url.origin === "https://api.github.com" && url.pathname === "/repos/fixture/repo/commits") {
+            if (holdCommit) {
+              holdCommit = false;
+              receiveHeldCommit(req);
+              return;
+            }
             return req.respond({ headers, body: JSON.stringify([{ sha }]) });
+          }
           if (url.origin === "https://api.github.com" && url.pathname === "/repos/fixture/repo/commits/" + sha)
             return req.respond({headers, body: JSON.stringify({sha})});
           if (url.origin === "https://api.github.com" && url.pathname === "/repos/fixture/repo/git/trees/" + sha)
@@ -130,11 +145,24 @@ test("browser verifies the locked archive and reports late install entries", asy
         } else {
           await page.goto(origin);
           await page.type("#repo-url", "fixture/repo");
-          await page.click(".scan-field button");
+          await page.click('.scan-field button[type="submit"]');
+          if (!hostedSite && format === "advisory-no-lock") {
+            const request = await heldCommit;
+            try {
+              await page.$eval('.scan-field button[type="button"]', button => button.click());
+              await page.waitForFunction(
+                () => document.querySelector('#scanner [role="status"]')?.textContent?.trim() === "Scan cancelled.",
+                { polling: "mutation", timeout: 5_000 },
+              );
+            } finally {
+              await request.abort().catch(() => {});
+            }
+            await page.click('.scan-field button[type="submit"]');
+          }
         }
         await page.waitForSelector(".report-coverage");
         assert.deepEqual(unexpected, []);
-        for (const group of ["config", "launch", "dependencies", "web"]) {
+        for (const group of ["config", "launch", "dependencies", "web", "python"]) {
           assert.ok(await page.$(`.report-coverage [data-coverage-group="${group}"]`), group);
         }
         if (format === "advisory-no-lock") {
@@ -145,6 +173,9 @@ test("browser verifies the locked archive and reports late install entries", asy
             [...link.closest("li").querySelectorAll("a")].map(item => item.getAttribute("href")));
           assert.ok(evidence.includes(`https://github.com/fixture/repo/blob/${sha}/package.json#L3`));
           assert.ok(await page.$(`.findings a[href="https://github.com/fixture/repo/blob/${sha}/src/index.js#L2"]`));
+          const flow = await page.$eval('[data-evidence=\'["src/index.js","2","launchResponseEval"]\']', node => node.textContent);
+          assert.match(flow, /src\/index\.js:1/);
+          assert.ok(await page.$(`.findings a[href="https://github.com/fixture/repo/blob/${sha}/Home.py#L2"]`));
           return;
         }
         assert.equal(downloads, 1);

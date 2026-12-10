@@ -11,15 +11,23 @@ const configurationPaths = [
 
 const requestTimeoutMs = 12_000;
 const maxResponseBytes = 256 * 1024;
+const webFileBytes = 1024 * 1024;
+const treeResponseBytes = 4 * webFileBytes;
+const treeBatchSize = 4;
+const maxSubtrees = 48;
+const maxFallbackEntries = 50_000;
+const cachedTextBytes = 8 * webFileBytes;
+const cachedFiles = 512;
 
 type RepositoryFile = FileResult<ScanMessage>;
 export type Host = "github.com" | "gitlab.com" | "bitbucket.org" | "gitee.com";
-type Repository = {
-  host: Host;
-  name: string;
-  sha: string;
+type Revision = { host: Host; name: string; sha: string };
+type Repository = Revision & {
   files: Record<string, RepositoryFile>;
 };
+type TextFile = Exclude<RepositoryFile, { status: "read" }> |
+  { status: "read"; text: string; bytes: number };
+type RepositoryReader = (path: string, maxBytes?: number) => Promise<RepositoryFile>;
 
 const fullSha = /^[a-f0-9]{40}$/i;
 
@@ -81,6 +89,7 @@ function repositoryTarget(input: string): { host: Host; name: string; ref?: Repo
 
 async function request(url: string, scanSignal?: AbortSignal): Promise<Response> {
   try {
+    scanSignal?.throwIfAborted();
     const timeout = AbortSignal.timeout(requestTimeoutMs);
     return await fetch(url, {
       credentials: "omit",
@@ -88,6 +97,7 @@ async function request(url: string, scanSignal?: AbortSignal): Promise<Response>
       signal: scanSignal ? AbortSignal.any([scanSignal, timeout]) : timeout,
     });
   } catch (error) {
+    scanSignal?.throwIfAborted();
     if (error instanceof DOMException && error.name === "TimeoutError") {
       throw new ScanError({ key: "timeout" });
     }
@@ -96,17 +106,20 @@ async function request(url: string, scanSignal?: AbortSignal): Promise<Response>
   }
 }
 
-async function readText(response: Response, maxBytes = maxResponseBytes): Promise<string> {
-  const limitError = { key: "sizeLimit", values: { kilobytes: maxBytes / 1024 } } as const;
+function sizeLimit(maxBytes: number): ScanMessage {
+  return { key: "sizeLimit", values: { kilobytes: maxBytes / 1024 } };
+}
+
+async function readText(response: Response, maxBytes = maxResponseBytes) {
   if (Number(response.headers.get("content-length")) > maxBytes) {
     void response.body?.cancel().catch(() => {});
-    throw new ScanError(limitError);
+    throw new ScanError(sizeLimit(maxBytes));
   }
 
   const reader = response.body?.getReader();
 
   if (!reader) {
-    return "";
+    return { text: "", bytes: 0 };
   }
 
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -118,13 +131,13 @@ async function readText(response: Response, maxBytes = maxResponseBytes): Promis
       const { done, value } = await reader.read();
 
       if (done) {
-        return text + decoder.decode();
+        return { text: text + decoder.decode(), bytes: bytesRead };
       }
 
       bytesRead += value.byteLength;
 
       if (bytesRead > maxBytes) {
-        throw new ScanError(limitError);
+        throw new ScanError(sizeLimit(maxBytes));
       }
 
       text += decoder.decode(value, { stream: true });
@@ -160,12 +173,12 @@ function cancelBody(response: Response): void {
   void response.body?.cancel().catch(() => {});
 }
 
-async function resolveCommit(name: string, ref?: RepositoryRef): Promise<string> {
+async function resolveCommit(name: string, ref?: RepositoryRef, signal?: AbortSignal): Promise<string> {
   // With no explicit ref, GitHub lists commits on the repository's default branch.
   const endpoint = !ref ? "commits?per_page=1"
     : ref.kind === "branch" ? `branches/${encodeURIComponent(ref.value)}`
     : `commits/${ref.value}`;
-  const response = await request(`https://api.github.com/repos/${name}/${endpoint}`);
+  const response = await request(`https://api.github.com/repos/${name}/${endpoint}`, signal);
 
   if (!response.ok) {
     cancelBody(response);
@@ -183,7 +196,7 @@ async function resolveCommit(name: string, ref?: RepositoryRef): Promise<string>
     }
   }
 
-  const text = await readText(response);
+  const { text } = await readText(response);
   let data: unknown;
 
   try {
@@ -213,30 +226,30 @@ async function resolveCommit(name: string, ref?: RepositoryRef): Promise<string>
   return sha;
 }
 
-async function metadata(url: string) {
-  const response = await request(url);
+async function metadata(url: string, signal?: AbortSignal) {
+  const response = await request(url, signal);
   if (!response.ok) {
     cancelBody(response);
     throw new ScanError(response.status === 404 ? { key: "repositoryNotFound" } : requestFailure(response));
   }
-  const text = await readText(response);
+  const { text } = await readText(response);
   try { return JSON.parse(text); }
   catch { throw new ScanError({ key: "invalidCommitResponse" }); }
 }
 
-async function hostedCommit(host: Exclude<Host, "github.com">, name: string) {
+async function hostedCommit(host: Exclude<Host, "github.com">, name: string, signal?: AbortSignal) {
   let sha: unknown;
   if (host === "bitbucket.org") {
     const base = `https://api.bitbucket.org/2.0/repositories/${name}`;
-    const project = await metadata(base + "?fields=mainbranch.name");
+    const project = await metadata(base + "?fields=mainbranch.name", signal);
     if (typeof project?.mainbranch?.name !== "string") throw new ScanError({ key: "emptyRepository" });
     const branch = branchName(encodeURIComponent(project.mainbranch.name));
-    sha = (await metadata(base + "/refs/branches/" + encodeURIComponent(branch) + "?fields=target.hash"))?.target?.hash;
+    sha = (await metadata(base + "/refs/branches/" + encodeURIComponent(branch) + "?fields=target.hash", signal))?.target?.hash;
   } else {
     const endpoint = host === "gitlab.com"
       ? `https://gitlab.com/api/v4/projects/${encodeURIComponent(name)}/repository/commits?per_page=1`
       : `https://gitee.com/api/v5/repos/${name}/commits?per_page=1`;
-    const commits = await metadata(endpoint);
+    const commits = await metadata(endpoint, signal);
     if (Array.isArray(commits) && !commits.length) throw new ScanError({ key: "emptyRepository" });
     sha = host === "gitlab.com" ? commits?.[0]?.id : commits?.[0]?.sha;
   }
@@ -261,7 +274,7 @@ export function evidenceUrl(host: Host, name: string, sha: string, path?: string
   return `https://${host}/${name}/${view}/${sha}${suffix}${anchor}`;
 }
 
-async function readConfiguration(host: Host, name: string, sha: string, path: string, signal?: AbortSignal, maxBytes?: number): Promise<RepositoryFile> {
+async function readFile({ host, name, sha }: Revision, path: string, signal?: AbortSignal, maxBytes?: number): Promise<TextFile> {
   try {
     const response = await request(fileUrl(host, name, sha, path), signal);
 
@@ -274,8 +287,11 @@ async function readConfiguration(host: Host, name: string, sha: string, path: st
       return { status: "unavailable", reason: requestFailure(response) };
     }
 
-    return { status: "read", text: await readText(response, maxBytes) };
+    const text = await readText(response, maxBytes);
+    signal?.throwIfAborted();
+    return { status: "read", ...text };
   } catch (error) {
+    signal?.throwIfAborted();
     return {
       status: "unavailable",
       reason: error instanceof ScanError ? error.localized : { key: "unreadableFile" },
@@ -283,80 +299,230 @@ async function readConfiguration(host: Host, name: string, sha: string, path: st
   }
 }
 
-export function launchSourceReader(name: string, sha: string, host: Host = "github.com") {
-  const signal = AbortSignal.timeout(requestTimeoutMs);
-  return (path: string) => readConfiguration(host, name, sha, path, signal);
+function fileWithinLimit(file: TextFile, limit: number): RepositoryFile {
+  if (file.status === "read") return file.bytes <= limit
+    ? { status: "read", text: file.text }
+    : { status: "unavailable", reason: sizeLimit(limit) };
+  if (file.status === "unavailable" && file.reason.key === "sizeLimit") {
+    return { status: "unavailable", reason: sizeLimit(limit) };
+  }
+  return file;
 }
 
-const webFileBytes = 1024 * 1024;
+function validPath(path: unknown): path is string {
+  return typeof path === "string" && !/[\\\u0000-\u001f\u007f\ud800-\udfff]/u.test(path) &&
+    path.split("/").every(part => part && part !== "." && part !== "..");
+}
 
-export async function readWebSources({ host, name, sha }: Pick<Repository, "host" | "name" | "sha">) {
+export function createRepositoryReader(revision: Revision, signal?: AbortSignal): RepositoryReader {
+  const pending = new Map<string, Promise<TextFile>>();
+  const cache = new Map<string, { file: TextFile; weight: number }>();
+  let cacheBytes = 0;
+
+  async function getFile(path: string) {
+    const cached = cache.get(path);
+    if (cached) {
+      cache.delete(path);
+      cache.set(path, cached);
+      return cached.file;
+    }
+    const active = pending.get(path);
+    if (active) return active;
+
+    // Readers with smaller limits can share the same pinned response.
+    const fetchFile = readFile(revision, path, signal, webFileBytes).then(file => {
+      if (file.status === "unavailable" && file.reason.key !== "sizeLimit") return file;
+      const weight = file.status === "read" ? file.text.length * 2 : 0;
+      cache.set(path, { file, weight });
+      cacheBytes += weight;
+      while (cache.size > cachedFiles || cacheBytes > cachedTextBytes) {
+        const [oldPath, oldest] = cache.entries().next().value!;
+        cache.delete(oldPath);
+        cacheBytes -= oldest.weight;
+      }
+      return file;
+    }).finally(() => pending.delete(path));
+    pending.set(path, fetchFile);
+    return fetchFile;
+  }
+
+  return async (path, maxBytes = maxResponseBytes) => {
+    signal?.throwIfAborted();
+    if (!validPath(path)) return { status: "unavailable", reason: { key: "webFileUnsupported" } };
+    const file = await getFile(path);
+    signal?.throwIfAborted();
+    return fileWithinLimit(file, maxBytes);
+  };
+}
+
+export function launchSourceReader(name: string, sha: string, host: Host = "github.com") {
+  const revision = { host, name, sha };
+  return async (path: string) => fileWithinLimit(await readFile(revision, path), maxResponseBytes);
+}
+
+type TreeEntry = { path: string; size?: number; treeSha?: string };
+type Tree = { entries: TreeEntry[]; truncated: boolean };
+
+async function readTree(name: string, sha: string, recursive: boolean, signal?: AbortSignal): Promise<Tree> {
+  const response = await request(`https://api.github.com/repos/${name}/git/trees/${sha}${recursive ? "?recursive=1" : ""}`, signal);
+  if (!response.ok) {
+    cancelBody(response);
+    throw new ScanError(requestFailure(response));
+  }
+
+  let data: unknown;
+  const { text } = await readText(response, treeResponseBytes);
+  try { data = JSON.parse(text); }
+  catch { throw new ScanError({ key: "webTreeUnreadable" }); }
+  if (!data || typeof data !== "object" || !("tree" in data) || !Array.isArray(data.tree) ||
+      !("truncated" in data) || typeof data.truncated !== "boolean") {
+    throw new ScanError({ key: "webTreeUnreadable" });
+  }
+
+  const entries: TreeEntry[] = data.tree.map(entry => {
+    if (!entry || !validPath(entry.path) || (!recursive && entry.path.includes("/"))) {
+      throw new ScanError({ key: "webTreeUnreadable" });
+    }
+    if (entry.type === "blob" && (entry.mode === "100644" || entry.mode === "100755")) {
+      if (!Number.isSafeInteger(entry.size) || entry.size < 0) throw new ScanError({ key: "webTreeUnreadable" });
+      return { path: entry.path, size: entry.size };
+    }
+    if (!recursive && entry.type === "tree") {
+      if (entry.mode !== "040000" || typeof entry.sha !== "string" || !fullSha.test(entry.sha)) {
+        throw new ScanError({ key: "webTreeUnreadable" });
+      }
+      return { path: entry.path, treeSha: entry.sha };
+    }
+    return { path: entry.path };
+  });
+  return { entries, truncated: data.truncated };
+}
+
+async function recoverTree({ name, sha }: Revision, partial: TreeEntry[], signal?: AbortSignal): Promise<Tree> {
+  const entries = new Map<string, TreeEntry>();
+  const queue = [{ prefix: "", sha }];
+  const trees = new Map<string, Promise<Tree>>();
+  let truncated = false;
+  let firstFailure: unknown;
+
+  function load(hash: string) {
+    const existing = trees.get(hash);
+    if (existing) return existing;
+    const pending = readTree(name, hash, false, signal);
+    trees.set(hash, pending);
+    return pending;
+  }
+
+  let index = 0;
+  while (index < queue.length && entries.size < maxFallbackEntries) {
+    signal?.throwIfAborted();
+    const batch = queue.slice(index, index + treeBatchSize);
+    index += batch.length;
+    const results = await Promise.allSettled(batch.map(({ sha }) => load(sha)));
+    signal?.throwIfAborted();
+
+    let rateLimited = false;
+    for (const [offset, result] of results.entries()) {
+      if (result.status === "rejected") {
+        firstFailure ??= result.reason;
+        truncated = true;
+        if (result.reason instanceof ScanError && result.reason.localized.key === "rateLimit") rateLimited = true;
+        continue;
+      }
+
+      const { prefix } = batch[offset];
+      truncated ||= result.value.truncated;
+      for (const entry of result.value.entries) {
+        if (entries.size >= maxFallbackEntries) {
+          truncated = true;
+          break;
+        }
+        const path = prefix + entry.path;
+        entries.set(path, { ...entry, path });
+        if (entry.treeSha) {
+          if (queue.length < maxSubtrees) queue.push({ prefix: path + "/", sha: entry.treeSha });
+          else truncated = true;
+        }
+      }
+    }
+    if (rateLimited) break;
+  }
+
+  if (!entries.size && !partial.length && firstFailure) throw firstFailure;
+  if (index < queue.length) truncated = true;
+  if (truncated) {
+    for (const entry of partial) if (!entries.has(entry.path)) entries.set(entry.path, entry);
+  }
+  return { entries: [...entries.values()], truncated };
+}
+
+export async function readWebSources(
+  revision: Revision,
+  { signal, read = createRepositoryReader(revision, signal) }: { signal?: AbortSignal; read?: RepositoryReader } = {},
+) {
+  const { host, name, sha } = revision;
+  signal?.throwIfAborted();
   if (host !== "github.com") return { status: "unavailable", reason: { key: "webHostUnsupported" } } as const;
 
   try {
-    const response = await request(`https://api.github.com/repos/${name}/git/trees/${sha}?recursive=1`);
-    if (!response.ok) {
-      cancelBody(response);
-      throw new ScanError(requestFailure(response));
+    let tree: Tree | undefined;
+    try {
+      tree = await readTree(name, sha, true, signal);
+    } catch (error) {
+      if (!(error instanceof ScanError) || error.localized.key !== "sizeLimit") throw error;
     }
-    const data: unknown = JSON.parse(await readText(response, 4 * webFileBytes));
-    if (!data || typeof data !== "object" || !("tree" in data) || !Array.isArray(data.tree) ||
-        !("truncated" in data) || typeof data.truncated !== "boolean") {
-      throw new ScanError({ key: "webTreeUnreadable" });
-    }
+    if (!tree || tree.truncated) tree = await recoverTree(revision, tree?.entries ?? [], signal);
+    signal?.throwIfAborted();
 
     const regularFiles = new Map<string, number>();
     const otherPaths = new Set<string>();
-    for (const entry of data.tree) {
-      if (!entry || typeof entry.path !== "string" ||
-          /[\\\u0000-\u001f\u007f\ud800-\udfff]/u.test(entry.path) ||
-          entry.path.split("/").some((part: string) => !part || part === "." || part === "..")) {
-        throw new ScanError({ key: "webTreeUnreadable" });
-      }
-      if (entry.type === "blob" && (entry.mode === "100644" || entry.mode === "100755")) {
-        if (!Number.isSafeInteger(entry.size) || entry.size < 0) throw new ScanError({ key: "webTreeUnreadable" });
-        regularFiles.set(entry.path, entry.size);
-      } else {
-        otherPaths.add(entry.path);
-      }
+    for (const entry of tree.entries) {
+      if (entry.size === undefined) otherPaths.add(entry.path);
+      else regularFiles.set(entry.path, entry.size);
     }
 
-    const { truncated } = data;
+    const { truncated } = tree;
     return {
       status: "read" as const,
       paths: [...regularFiles.keys(), ...otherPaths],
       truncated,
-      read: (path: string): Promise<RepositoryFile> => {
+      read: async (path: string): Promise<RepositoryFile> => {
+        signal?.throwIfAborted();
         const size = regularFiles.get(path);
         if (size === undefined) {
-          if (otherPaths.has(path)) return Promise.resolve({ status: "unavailable", reason: { key: "webFileUnsupported" } });
-          if (truncated) return Promise.resolve({ status: "unavailable", reason: { key: "webTreeTruncated" } });
-          return Promise.resolve({ status: "missing" });
+          if (otherPaths.has(path)) return { status: "unavailable", reason: { key: "webFileUnsupported" } };
+          if (truncated) return { status: "unavailable", reason: { key: "webTreeTruncated" } };
+          return { status: "missing" };
         }
         if (size > webFileBytes) {
-          return Promise.resolve({ status: "unavailable", reason: { key: "sizeLimit", values: { kilobytes: webFileBytes / 1024 } } });
+          return { status: "unavailable", reason: sizeLimit(webFileBytes) };
         }
-        return readConfiguration(host, name, sha, path, undefined, webFileBytes);
+        return read(path, webFileBytes);
       },
     };
   } catch (error) {
+    signal?.throwIfAborted();
     const reason: ScanMessage = error instanceof ScanError ? error.localized : { key: "webTreeUnreadable" };
     return { status: "unavailable", reason } as const;
   }
 }
 
-export async function resolveRepository(input: string) {
+export async function resolveRepository(input: string, signal?: AbortSignal): Promise<Revision> {
   const { host, name, ref } = repositoryTarget(input);
-  const sha = host === "github.com" ? await resolveCommit(name, ref) : await hostedCommit(host, name);
+  const sha = host === "github.com" ? await resolveCommit(name, ref, signal) : await hostedCommit(host, name, signal);
+  signal?.throwIfAborted();
   return { host, name, sha };
 }
 
-export async function readRepository({ host, name, sha }: Awaited<ReturnType<typeof resolveRepository>>): Promise<Repository> {
+export async function readRepository(
+  revision: Revision,
+  read: RepositoryReader = launchSourceReader(revision.name, revision.sha, revision.host),
+): Promise<Repository> {
   const files = await Promise.all(
-    configurationPaths.map(async (path) => [path, await readConfiguration(host, name, sha, path)] as const),
+    configurationPaths.map(async (path) => [path, await read(path)] as const),
   );
 
-  return { host, name, sha, files: Object.fromEntries(files) };
+  return { ...revision, files: Object.fromEntries(files) };
 }
 
 export async function fetchRepository(input: string) {

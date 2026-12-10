@@ -5,12 +5,12 @@ import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { readNpmPackage } from "@/lib/npm"
-import { evidenceUrl, type Host, fetchRepository, launchSourceReader, readWebSources } from "@/lib/github"
+import { createRepositoryReader, evidenceUrl, type Host, readRepository, readWebSources, resolveRepository } from "@/lib/github"
 import { analyze, exampleFiles, type ScanReport } from "@repopeek/scanner"
 import type { WebProgress } from "@repopeek/scanner/web"
 import { ScanError, type ScanMessage } from "@/lib/scan-message"
 
-const coverageOrder = ["config", "launch", "dependencies", "web"] as const
+const coverageOrder = ["config", "launch", "dependencies", "web", "python"] as const
 type CheckGroup = typeof coverageOrder[number]
 type Checks = ScanReport<ScanMessage>["checks"]
 
@@ -121,20 +121,24 @@ export function Scanner() {
   const [report, setReport] = useState<Report | null>(null)
   const [error, setError] = useState<ScanMessage | null>(null)
   const [scanning, setScanning] = useState(false)
+  const [cancelled, setCancelled] = useState(false)
   const [webProgress, setWebProgress] = useState<WebProgress | null>(null)
 
-  const started = useRef(false)
+  const activeScan = useRef<AbortController | null>(null)
   const focusEvidence = useRef("")
   useEffect(() => {
     const params = new URLSearchParams(window.location.hash.slice(1))
     const target = params.get("repo")
     if (target?.startsWith("https://github.com/") && target.length <= 512) {
       setRepository(current => current || target)
-      if (!started.current && params.get("scan") === "1" && /^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/commit\/[a-f0-9]{40}$/i.test(target)) {
-        started.current = true
+      if (params.get("scan") === "1" && /^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/commit\/[a-f0-9]{40}$/i.test(target)) {
         focusEvidence.current = JSON.stringify([params.get("path"), params.get("line"), params.get("rule")])
         void scan(target)
       }
+    }
+    return () => {
+      activeScan.current?.abort()
+      activeScan.current = null
     }
   }, [])
 
@@ -148,48 +152,74 @@ export function Scanner() {
   }, [report])
 
   async function scan(input: string) {
-    if (scanning) return
+    if (activeScan.current) return
+    const controller = new AbortController()
+    const { signal } = controller
+    activeScan.current = controller
 
     setError(null)
     setReport(null)
     setWebProgress(null)
+    setCancelled(false)
     setScanning(true)
 
     try {
-      const { host, name, sha, files } = await fetchRepository(input)
+      const revision = await resolveRepository(input, signal)
+      const read = createRepositoryReader(revision, signal)
+      const { host, name, sha, files } = await readRepository(revision, read)
       const config = analyze(files)
-      const [{ analyzeLaunch }, { analyzeDependencies }, { analyzeWeb }] = await Promise.all([
+      const [{ analyzeLaunch }, { analyzeDependencies }, { analyzeWeb }, { analyzePython }] = await Promise.all([
         import("@repopeek/scanner/launch"),
         import("@repopeek/scanner/dependencies"),
         import("@repopeek/scanner/web"),
+        import("@repopeek/scanner/python"),
       ])
+      signal.throwIfAborted()
       const manifest = files["package.json"]
-      const [launch, dependencies, web] = await Promise.all([
-        analyzeLaunch(manifest, launchSourceReader(name, sha, host)),
-        analyzeDependencies(manifest, launchSourceReader(name, sha, host), readNpmPackage),
-        readWebSources({ host, name, sha }).then(sources => analyzeWeb<ScanMessage>(sources, setWebProgress)),
+      const sources = readWebSources(revision, { signal, read })
+      const [launch, dependencies, web, python] = await Promise.all([
+        analyzeLaunch(manifest, read),
+        analyzeDependencies(manifest, read, dependency => readNpmPackage(dependency, signal)),
+        sources.then(inventory => analyzeWeb<ScanMessage>(inventory, progress => {
+          if (!signal.aborted) setWebProgress(progress)
+        })),
+        sources.then(analyzePython<ScanMessage>),
       ])
+      signal.throwIfAborted()
       const manifestIssue = config.checks.find(check => check.path === "package.json" && check.status !== "checked")
       const manifestChecks = manifestIssue ? [manifestIssue] : []
       setReport({
         host, name, sha,
-        findings: [...config.findings, ...launch.findings, ...dependencies.findings, ...web.findings],
+        findings: [...config.findings, ...launch.findings, ...dependencies.findings, ...web.findings, ...python.findings],
         checkGroups: {
           config: config.checks,
           launch: launch.checks.length ? launch.checks : manifestChecks,
           dependencies: dependencies.checks.length ? dependencies.checks : manifestChecks,
           web: web.checks,
+          python: python.checks,
         },
       })
     } catch (cause) {
-      setError(cause instanceof ScanError ? cause.localized : { key: "scanFailed" })
+      if (!signal.aborted) setError(cause instanceof ScanError ? cause.localized : { key: "scanFailed" })
     } finally {
-      setScanning(false)
+      if (activeScan.current === controller) {
+        activeScan.current = null
+        setScanning(false)
+      }
     }
+  }
+
+  function cancelScan() {
+    activeScan.current?.abort()
+    activeScan.current = null
+    focusEvidence.current = ""
+    setCancelled(true)
+    setScanning(false)
   }
 
   function showExample() {
     setError(null)
+    setCancelled(false)
     setReport({
       name: t("exampleName"),
       ...sampleReport,
@@ -226,7 +256,9 @@ export function Scanner() {
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? "scan-error" : "scan-hint"}
               />
-              <Button type="submit" disabled={scanning}>{t(scanning ? "scanning" : "submit")}</Button>
+              {scanning
+                ? <Button type="button" variant="outline" onClick={cancelScan}>{t("cancelScan")}</Button>
+                : <Button type="submit">{t("submit")}</Button>}
             </div>
             <div className="scan-form-foot">
               <p id="scan-hint">{t.rich("hint", { code: (value) => <code>{value}</code> })}</p>
@@ -234,10 +266,10 @@ export function Scanner() {
             </div>
           </form>
           {error && <p id="scan-error" role="alert" className="scan-error">{message(error.key, error.values)}</p>}
-          <p className={scanning && webProgress ? "scan-progress" : "screen-reader"} role="status" aria-live="polite">
+          <p className={(scanning && webProgress) || cancelled ? "scan-progress" : "screen-reader"} role="status" aria-live="polite">
             {scanning ? webProgress ? t("webProgress", webProgress) : t("fetching")
               : report ? t("ready", { count: report.findings.length })
-              : ""}
+              : cancelled ? t("scanCancelled") : ""}
           </p>
           {report && <ScannerReport {...report} />}
         </div>

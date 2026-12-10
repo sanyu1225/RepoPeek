@@ -246,6 +246,67 @@ test("reports Axios and dynamic evaluation through a background prepare script",
   assert.ok(checks.some(check => check.path === "npm run prepare" && check.reason?.key === "launchShellPartial"));
 });
 
+test("reports the request and evaluation lines for a locally traced response body", async () => {
+  const { report } = launch({ start: "node sample.mjs" }, {
+    "sample.mjs": [
+      'const response = await fetch("/fixture");',
+      "const text = await response.text();",
+      "const alias = text;",
+      "eval(alias);",
+    ].join("\n"),
+  });
+  const { findings } = await report;
+  assert.deepEqual(findings, [{
+    phase: "Run", path: "sample.mjs", line: 4, chain: ["npm run start", "sample.mjs"],
+    title: { key: "launchResponseEvalTitle" },
+    detail: { key: "launchResponseEval", values: { network: "sample.mjs:1" } },
+  }]);
+});
+
+test("traces Axios promise callbacks, awaited destructuring and HTTP text chunks", () => {
+  for (const [source, line] of [
+    [
+      'const client = require("axios");\nclient.post("/fixture").then(response => {\n' +
+      '  const body = response.data;\n  new Function("arg", body)(1);\n}).catch(reportFailure);',
+      4,
+    ],
+    [
+      'import { post as send } from "axios";\nconst { data: body } = await send("/fixture");\nFunction(body);',
+      3,
+    ],
+    [
+      'import { get } from "node:http";\nget("/fixture", response => {\n' +
+      '  response.on("data", chunk => eval(chunk.toString()));\n});',
+      3,
+    ],
+    [
+      'const stub = true;\nfetch("/fixture").then(async response => {\n' +
+      '  const body = await response.json();\n  eval(body.text);\n});',
+      4,
+    ],
+  ] as const) assert.deepEqual(inspectSource(source, "sample.mjs")?.responseEvaluation, { line, networkLine: 2 });
+});
+
+test("only reports a response flow through a supported, unshadowed binding", () => {
+  for (const source of [
+    'const response = await fetch("/fixture"); eval("1");',
+    'const response = await fetch("/fixture"); eval(response.status);',
+    'const response = await fetch("/fixture"); const text = response.text(); eval(text);',
+    'async function f(fetch) { const response = await fetch("/fixture"); eval(await response.text()); }',
+    'async function f(Function) { const response = await fetch("/fixture"); Function(await response.text()); }',
+    'const response = await fetch("/fixture"); if (condition) { eval(await response.text()); }',
+    'import client from "axios"; const response = await client.get("/fixture"); response.data = "1"; eval(response.data);',
+    'import client from "axios"; client.get = replacement; eval((await client.get("/fixture")).data);',
+    'import * as client from "axios"; eval((await client("/fixture")).data);',
+    'import { get } from "node:https"; get("/fixture", response => response.on("data", chunk => eval(chunk)));',
+    'async function f() { return; const response = await fetch("/fixture"); eval(await response.text()); }',
+  ]) {
+    const signals = inspectSource(source, "sample.mjs");
+    assert.ok(signals, source);
+    assert.equal(signals.responseEvaluation, undefined, source);
+  }
+});
+
 test("ignores unrelated, unused, type-only and shadowed HTTP names", () => {
   for (const text of [
     'import client from "https"; client.Agent();',

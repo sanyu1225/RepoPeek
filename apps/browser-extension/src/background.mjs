@@ -1,26 +1,27 @@
 import { analyzeLaunch } from "@repopeek/scanner/launch";
 import { analyzeWeb } from "@repopeek/scanner/web";
 import { analyze } from "@repopeek/scanner";
-import { resolveRepository, readRepository, launchSourceReader, readWebSources } from "../../web/src/lib/github";
+import { createRepositoryReader, resolveRepository, readRepository, readWebSources } from "../../web/src/lib/github";
 import { repositoryTarget, scannerUrl } from "../extension/target.mjs";
 
 const active = new Map();
-const risk = new Set(["shellPipe", "launchEval", "processCall", "processCrossCall", "taskPipe", "clipboardOverwrite"]);
+const risk = new Set(["shellPipe", "launchEval", "launchResponseEval", "processCall", "processCrossCall", "taskPipe", "clipboardOverwrite"]);
 // Bump when the alert rules change. Entries live only for this worker lifetime.
-const rulesVersion = 5;
+const rulesVersion = 6;
 const cache = new Map();
 async function scan(target) {
   const revision = await resolveRepository(target.url);
   const { name, sha } = revision;
   const key = JSON.stringify([rulesVersion, name, sha]);
   if (cache.has(key)) return cache.get(key);
+  const read = createRepositoryReader(revision);
   const [repository, web] = await Promise.all([
-    readRepository(revision),
-    readWebSources(revision).then(analyzeWeb),
+    readRepository(revision, read),
+    readWebSources(revision, { read }).then(analyzeWeb),
   ]);
   const { files } = repository;
   const config = analyze(files);
-  const launch = await analyzeLaunch(files["package.json"], launchSourceReader(name, sha));
+  const launch = await analyzeLaunch(files["package.json"], read);
   const checks = [...config.checks, ...launch.checks, ...web.checks];
   const partial = checks.some(item => item.status === "unavailable");
   const finding = [...config.findings, ...launch.findings, ...web.findings].find(item => risk.has(item.detail.key));

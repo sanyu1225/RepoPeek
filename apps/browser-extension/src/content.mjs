@@ -5,6 +5,7 @@ const labels = {
   taskPipe: zh ? "開啟資料夾時會將下載內容傳給 Shell" : "Folder-open task pipes a download into a shell",
   shellPipe: zh ? "下載工具的輸出被傳給 Shell" : "Download output is piped into a shell",
   launchEval: zh ? "網路請求與動態程式碼執行出現在同一個檔案" : "Network access and dynamic code evaluation in one file",
+  launchResponseEval: zh ? "網路回應被傳入動態程式碼執行" : "Network response passed to dynamic code execution",
   processCall: zh ? "網路請求與子程序呼叫出現在同一個檔案" : "Network access and a subprocess call in one file",
   processCrossCall: zh ? "同一啟動流程包含網路請求與子程序呼叫" : "Network access and a subprocess call in the same launch trace",
   clipboardOverwrite: zh ? "複製時覆寫剪貼簿文字" : "Clipboard text overwrite on copy",

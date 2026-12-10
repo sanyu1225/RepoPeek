@@ -28,11 +28,19 @@ GitHub acquisition and scan rules share a per-file contract with read, missing, 
 | Show coverage by rule | Web report | Show completed, missing and unverified checks for configuration, launch scripts, dependencies and static web. Users can locate the file or entry point and reason behind an incomplete check. |
 | Match known malicious npm versions | Shared dependency scanner | Check manifest declarations even when the lockfile is absent. Distinguish an exact known version from a version range that could resolve to it. Link findings to a public advisory. |
 
-## Follow-up tasks
+## Completed follow-up batch
 
 | Task | Acceptance |
 | --- | --- |
 | Trace network responses into dynamic execution | Recognize direct assignments from supported HTTP calls into execution APIs. Keep the existing co-occurrence finding for cases where data flow remains unverified. |
-| Improve large repository scans | Add cancellation, reuse reads from the same pinned revision, and continue file discovery when a host returns a truncated tree. Report failures that prevent complete discovery. |
+| Improve large repository scans | Cancel Web scans, reuse pinned reads for each scan, and attempt bounded directory discovery when GitHub returns a truncated tree. |
 | Verify release compatibility | Run type checks, unit tests and static build in CI. Verify that extension alerts lead to matching evidence in the hosted web version. |
 | Add Python entry checks | Inspect supported Python startup files and flag loading local serialized models with APIs such as pickle or joblib. Treat artifacts as data and never load them. |
+| Make the npm advisory catalog refreshable | Generate the bundled exact-version catalog from reviewed OSV records. Verify reproducibility without making live OSV requests during repository scans. |
+
+## Remaining coverage gaps
+
+- Trace response data across modules and through more complex control flow.
+- Resume scans after provider throttling or a directory inventory reaches its recovery budget.
+- Expand the reviewed advisory set and test coverage for package-manager aliases and workspace manifests.
+- Inspect custom Python entry points and notebook cells as static text.
