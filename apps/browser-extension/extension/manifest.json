@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RepoPeek",
   "version": "0.2.0",
-  "description": "Check GitHub repositories before cloning, with optional on-page warnings for scripts and clipboard overwrites.",
+  "description": "Check GitHub repositories with optional warnings for scripts, source files, READMEs and clipboard overwrites.",
   "permissions": [
     "activeTab",
     "storage"

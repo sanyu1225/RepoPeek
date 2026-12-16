@@ -2,6 +2,17 @@ import { repositoryTarget } from "../extension/target.mjs";
 
 const zh = /^zh/i.test(chrome.i18n.getUILanguage());
 const labels = {
+  sourceIndicator: zh ? "出現資安事件報告列出的主機" : "Host named in a published incident report",
+  sourceFlow: zh ? "網路請求含有敏感資料" : "Sensitive data in a request",
+  sourceDecode: zh ? "動態執行的程式碼包含解碼資料" : "Decoded input in dynamic code",
+  sourceSensitive: zh ? "存取敏感檔案" : "Sensitive file access",
+  sourceEnvironment: zh ? "存取敏感環境變數" : "Sensitive environment access",
+  sourceEscapes: zh ? "字串有大量跳脫序列，可能經過混淆" : "Many escape sequences may indicate obfuscation",
+  sourceNames: zh ? "識別字可能經過混淆" : "Possibly obfuscated identifiers",
+  sourceNetwork: zh ? "同一檔案有敏感資料存取與網路請求" : "Sensitive access and networking in one file",
+  sourceExecution: zh ? "同一檔案有編碼與執行呼叫" : "Encoding and execution calls in one file",
+  readmePipe: zh ? "README 範例直接執行下載內容" : "README suggests executing a download",
+  readmeEncoded: zh ? "README 範例含編碼的 PowerShell 指令" : "README suggests an encoded PowerShell command",
   taskPipe: zh ? "開啟資料夾時會將下載內容傳給 Shell" : "Folder-open task pipes a download into a shell",
   shellPipe: zh ? "下載工具的輸出被傳給 Shell" : "Download output is piped into a shell",
   launchEval: zh ? "網路請求與動態程式碼執行出現在同一個檔案" : "Network access and dynamic code evaluation in one file",
@@ -39,7 +50,7 @@ async function refresh() {
   const title = document.createElement("strong");
   title.textContent = zh ? "RepoPeek 發現可疑行為" : "RepoPeek found suspicious behavior";
   const details = document.createElement("p");
-  details.textContent = labels[result.rule] + " · " + result.path + (result.line ? ":" + result.line : "");
+  details.textContent = (labels[result.rule] ?? (zh ? "請檢查原始碼" : "Review the source")) + " · " + result.path + (result.line ? ":" + result.line : "");
   const link = document.createElement("a");
   link.href = result.report;
   link.target = "_blank";
