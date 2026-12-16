@@ -2,10 +2,12 @@
   "name": "@repopeek/web",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "postbuild": "node ../../scripts/notices.mjs"
   },
   "dependencies": {
     "@repopeek/scanner": "0.1.0",
