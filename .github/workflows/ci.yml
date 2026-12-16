@@ -30,6 +30,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Exercise the packaged scanner action on a harmless fixture
+        run: |
+          mkdir -p .action-test
+          echo 'console.log("example")' > .action-test/example.js
+      - uses: ./
+        with:
+          path: .action-test
+          strict: "true"
       - run: npm run typecheck
       - run: npm run build
       - run: node --test test/npm-browser.test.mjs
@@ -39,3 +47,13 @@ jobs:
         env:
           REPOPEEK_TEST_SITE: https://repopeek.dev
         run: node --test test/npm-browser.test.mjs
+      - name: Prepare local release archives and checksums
+        run: npm run package:candidate
+      - name: Save candidate for manual review
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: repopeek-candidate-${{ github.sha }}
+          path: release-candidate/
+          if-no-files-found: error
+          retention-days: 7

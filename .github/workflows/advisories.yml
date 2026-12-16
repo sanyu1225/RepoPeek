@@ -1,0 +1,37 @@
+name: Refresh reviewed npm advisories
+on:
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency: repopeek-advisories
+jobs:
+  refresh:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit
+      - run: node packages/scanner/scripts/refresh-npm-advisories.mjs
+      - run: npm test && npm run typecheck && npm run build
+      - name: Propose validated changes for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file=packages/scanner/src/advisories.ts
+          git diff --quiet -- "$file" && exit 0
+          branch="chore/osv-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git switch -c "$branch"
+          git add -- "$file"
+          git diff --cached --check
+          git diff --cached --stat
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "chore(scanner): Refresh reviewed npm advisories"
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --head "$branch" --title "chore(scanner): Refresh reviewed npm advisories" --body "Review the OSV exact-version changes before merging. Tests, type checks and static export passed."
