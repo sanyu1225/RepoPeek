@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
   "name": "RepoPeek",
-  "version": "0.2.0",
-  "description": "Check GitHub repositories with optional warnings for scripts, source files, READMEs and clipboard overwrites.",
+  "version": "0.2.1",
+  "default_locale": "en",
+  "description": "__MSG_extensionDescription__",
   "permissions": [
     "activeTab",
     "storage"

@@ -5,7 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 
+const language = process.env.REPOPEEK_TEST_LOCALE;
+// On macOS Chrome reads the process language list before Chromium flags.
+const languageArgs = language ? ["--lang=" + language] : [];
+if (language && process.platform === "darwin") {
+  const appleLanguage = { "zh-CN": "zh-Hans", "zh-TW": "zh-Hant" }[language] ?? language;
+  languageArgs.push("-AppleLanguages", '("' + appleLanguage + '")');
+}
 const browser = await puppeteer.launch({ enableExtensions: true, pipe: true,
+  ...(language ? { args: languageArgs, env: { ...process.env, LANG: language.replace("-", "_") + ".UTF-8", LANGUAGE: language } } : {}),
   ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" }) });
 const unpacked = mkdtempSync(join(tmpdir(), "repopeek-store-"));
 try {
@@ -58,6 +66,15 @@ try {
   assert.equal(await page.$("aside"), null);
   const popup = await browser.newPage();
   await popup.goto("chrome-extension://" + id + "/popup.html");
+  const locale = await popup.evaluate(() => chrome.i18n.getUILanguage());
+  if (language) assert.equal(locale, language);
+  const catalog = JSON.parse(readFileSync(join(unpacked, "_locales", locale === "zh-CN" ? "zh_CN" : locale === "zh-TW" ? "zh_TW" : "en", "messages.json"), "utf8"));
+  assert.equal(await popup.evaluate(() => document.documentElement.lang), catalog.languageTag.message);
+  assert.equal(await popup.evaluate(() => chrome.runtime.getManifest().description), catalog.extensionDescription.message);
+  assert.equal(await popup.$eval("#auto-label", el => el.textContent), catalog.autoLabel.message);
+  assert.equal(await popup.$eval("#privacy", el => el.textContent), catalog.privacy.message);
+  assert.equal(await popup.$eval("#open", el => el.textContent), catalog.openReport.message);
+  console.log("Chrome UI locale:", locale, "Popup locale:", catalog.languageTag.message);
   await popup.click("#auto");
   await page.waitForSelector("aside");
   const client = await page.createCDPSession();
@@ -70,7 +87,9 @@ try {
   await page.waitForSelector("aside");
   const clipboard = await client.send("DOM.getDocument", {depth:-1, pierce:true});
   const content = JSON.stringify(clipboard.root);
-  assert.match(content, /Clipboard text overwrite on copy|複製時覆寫剪貼簿文字/);
+  for (const key of ["warningTitle", "rule_clipboardOverwrite", "reviewCommit", "dismiss"]) {
+    assert.ok(content.includes(catalog[key].message), key);
+  }
   assert.match(content, /saved\.js\.download:2/);
   assert.match(content, /repo=https%3A%2F%2Fgithub\.com%2Fteam%2Fwebsite%2Fcommit%2Fa{40}&scan=1&path=page_files%2Fsaved\.js\.download&rule=clipboardOverwrite&line=2/);
   for (const [name, path, rule] of [["source", "unused.ts", "sourceSensitive"], ["readme", "README.md", "readmePipe"]]) {
