@@ -92,9 +92,10 @@ export function ScannerPage({ locale }: { locale: Locale }) {
             <article className="access-item">
               <div className="access-item-heading">
                 <h3>{Access.extensionTitle}</h3>
-                <span className="access-status">{Access.localBuild}</span>
+                <span className="access-status">{Access.comingSoon}</span>
               </div>
               <p>{Access.extensionDescription}</p>
+              <a href="/privacy.html">{Access.extensionPrivacy}</a>
             </article>
           </div>
         </section>

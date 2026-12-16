@@ -1,7 +1,8 @@
 {
   "Meta": {
-    "title": "RepoPeek｜Clone 前先掃描 repo",
-    "description": "貼上公開 repo 的網址，就能檢查開啟資料夾、安裝 npm 套件或啟動 Dev Container 時可能執行的指令。"
+    "title": "RepoPeek｜GitHub 專案安全掃描，Clone 前先檢查",
+    "description": "收到面試作業或陌生的 GitHub 專案？用 RepoPeek 在瀏覽器檢查 npm 安裝腳本、VS Code 自動任務和可疑套件，不必執行專案程式碼。",
+    "imageAlt": "RepoPeek 在 Clone 前檢查 GitHub 專案程式碼。"
   },
   "Home": {
     "heading": "掃描倉庫",
@@ -24,13 +25,14 @@
   },
   "Access": {
     "title": "拿到連結，就能開始掃描",
-    "intro": "貼上公開連結，或透過 Chrome 擴充套件檢查 GitHub 專案。",
+    "intro": "貼上公開專案的網址，就能在瀏覽器中掃描。",
     "webTitle": "網頁版",
     "webDescription": "貼上公開的 repo 網址，就能開始掃描。",
     "webAction": "前往網頁掃描",
     "extensionTitle": "瀏覽器擴充套件",
-    "localBuild": "本機安裝",
-    "extensionDescription": "可開啟 GitHub 自動警告，檢查腳本、README 指令和原始碼。點擊警告可查看對應版本的報告。"
+    "comingSoon": "敬請期待",
+    "extensionDescription": "Chrome 擴充套件推出後，你可以在 GitHub 上收到可疑腳本、README 指令和原始碼的警告，並查看對應版本的掃描報告。",
+    "extensionPrivacy": "擴充套件隱私權政策"
   },
   "Navigation": {
     "language": "介面語言",

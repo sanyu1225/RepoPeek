@@ -1,7 +1,8 @@
 {
   "Meta": {
-    "title": "RepoPeek | Check a repository before you clone",
-    "description": "Check a public repository for automatic editor tasks, npm install scripts, and Dev Container commands. The scan runs in your browser."
+    "title": "RepoPeek | Scan GitHub Repositories Before You Clone",
+    "description": "Review a GitHub repository or coding assignment for risky install scripts, editor tasks and dependencies. Scan in your browser without running the code.",
+    "imageAlt": "RepoPeek checks repository code before you clone it."
   },
   "Home": {
     "heading": "Repository scanner",
@@ -24,13 +25,14 @@
   },
   "Access": {
     "title": "From link to scan",
-    "intro": "Paste a public URL here or check a GitHub project with the Chrome extension.",
+    "intro": "Paste a public repository URL to scan it in your browser.",
     "webTitle": "Web scanner",
     "webDescription": "Open RepoPeek and paste a public repository URL.",
     "webAction": "Go to web scanner",
     "extensionTitle": "Browser extension",
-    "localBuild": "Local build",
-    "extensionDescription": "Enable optional GitHub warnings for scripts, README commands and source code. Open a warning to inspect the matching commit."
+    "comingSoon": "Coming soon",
+    "extensionDescription": "The Chrome extension will flag suspicious scripts, README commands and source code on GitHub. Open a warning to review the exact commit.",
+    "extensionPrivacy": "Extension privacy policy"
   },
   "Navigation": { "language": "Language", "theme": "Color theme", "system": "System", "light": "Light", "dark": "Dark" },
   "Scanner": {

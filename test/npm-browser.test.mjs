@@ -209,6 +209,24 @@ test("browser verifies package archives, assignment evidence and coverage", asyn
             assert.equal(await page.$eval(".language-picker", el => el.value), lang);
             assert.equal(await page.evaluate(() => localStorage.getItem("repopeek.locale")), lang);
             assert.ok(await page.$eval(".site-header", el => el.scrollWidth <= el.clientWidth));
+            const status = { en: "Coming soon", "zh-TW": "敬請期待", "zh-CN": "敬请期待" };
+            assert.equal(await page.$eval(".access-status", el => el.textContent), status[lang]);
+            assert.ok(await page.$('.access-item a[href="/privacy.html"]'));
+            const canonical = "https://repopeek.dev" + url.pathname;
+            assert.equal(await page.$eval('link[rel="canonical"]', el => el.href), canonical);
+            const metadata = await page.$$eval("head meta", tags =>
+              Object.fromEntries(tags.map(tag => [tag.name || tag.getAttribute("property"), tag.content])));
+            assert.equal(metadata["og:url"], canonical);
+            assert.equal(metadata["twitter:card"], "summary_large_image");
+            assert.ok(metadata.description);
+            for (const prefix of ["og", "twitter"]) {
+              assert.equal(metadata[prefix + ":title"], await page.title());
+              assert.equal(metadata[prefix + ":description"], metadata.description);
+              assert.equal(metadata[prefix + ":image"], "https://repopeek.dev/share/" + lang + ".png");
+              assert.ok(metadata[prefix + ":image:alt"]);
+            }
+            assert.deepEqual(await page.$$eval('link[hreflang]', links => links.map(link => link.hreflang).sort()),
+              ["en", "x-default", "zh-CN", "zh-TW"]);
           }
           await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
           await page.waitForFunction(() => document.querySelector(".loupe-ring").getAnimations().length === 0);

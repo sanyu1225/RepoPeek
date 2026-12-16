@@ -1,7 +1,8 @@
 {
   "Meta": {
-    "title": "RepoPeek｜克隆前先扫描仓库",
-    "description": "粘贴公开仓库的地址，检查打开文件夹、安装 npm 包或启动开发容器时可能执行的命令。"
+    "title": "RepoPeek｜GitHub 仓库安全扫描，克隆前先检查",
+    "description": "收到面试作业或陌生的 GitHub 仓库？使用 RepoPeek 在浏览器中检查 npm 安装脚本、VS Code 自动任务和可疑依赖，无需运行项目代码。",
+    "imageAlt": "RepoPeek 在克隆前检查 GitHub 仓库代码。"
   },
   "Home": {
     "heading": "扫描仓库",
@@ -24,13 +25,14 @@
   },
   "Access": {
     "title": "拿到链接，就能开始扫描",
-    "intro": "粘贴公开链接，或通过 Chrome 扩展程序检查 GitHub 项目。",
+    "intro": "粘贴公开仓库的网址，即可在浏览器中扫描。",
     "webTitle": "网页版",
     "webDescription": "粘贴公开仓库的地址即可开始扫描。",
     "webAction": "前往网页扫描",
     "extensionTitle": "浏览器扩展程序",
-    "localBuild": "本地安装",
-    "extensionDescription": "可开启 GitHub 自动警告，检查脚本、README 命令和源代码。点击警告可查看对应版本的报告。"
+    "comingSoon": "敬请期待",
+    "extensionDescription": "Chrome 扩展程序推出后，你可以在 GitHub 上收到关于可疑脚本、README 命令和源代码的警告，并查看对应版本的扫描报告。",
+    "extensionPrivacy": "扩展程序隐私政策"
   },
   "Navigation": {
     "language": "界面语言",
