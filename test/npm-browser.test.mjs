@@ -196,6 +196,26 @@ test("browser verifies package archives, assignment evidence and coverage", asyn
             return animations.length > 0 && animations.every(a => a.effect.getTiming().iterations === Infinity);
           }));
           assert.deepEqual(continuous, [true, true]);
+          const lens = await page.$eval(".code-loupe", svg => {
+            const animations = svg.getAnimations({ subtree: true });
+            const duration = animations[0].effect.getTiming().duration;
+            const base = svg.querySelector(".loupe-code");
+            const zoom = svg.querySelector(".loupe-highlight");
+            const ring = svg.querySelector(".loupe-ring circle");
+            const offsets = [0, 0.2, 0.5, 0.8, 1].map(fraction => {
+              for (const animation of animations) {
+                animation.pause();
+                animation.currentTime = duration * fraction;
+              }
+              const center = new DOMPoint(ring.cx.baseVal.value, ring.cy.baseVal.value).matrixTransform(ring.getCTM());
+              const normal = center.matrixTransform(base.getCTM().inverse());
+              const enlarged = center.matrixTransform(zoom.getCTM().inverse());
+              return Math.hypot(normal.x - enlarged.x, normal.y - enlarged.y);
+            });
+            return { duration, offsets, scale: zoom.getCTM().a / base.getCTM().a };
+          });
+          assert.ok(lens.duration > 4800 && lens.scale > 1);
+          assert.ok(lens.offsets.every(offset => offset < 0.01), JSON.stringify(lens));
           for (const [lang, width] of [["zh-TW", 390], ["zh-CN", 320], ["en", 1280]]) {
             await page.setViewport({ width, height: 800 });
             await Promise.all([
@@ -229,7 +249,7 @@ test("browser verifies package archives, assignment evidence and coverage", asyn
               ["en", "x-default", "zh-CN", "zh-TW"]);
           }
           await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
-          await page.waitForFunction(() => document.querySelector(".loupe-ring").getAnimations().length === 0);
+          await page.waitForFunction(() => document.querySelector(".code-loupe").getAnimations({ subtree: true }).length === 0);
           return;
         }
         if (format === "folder" || format === "zip") {

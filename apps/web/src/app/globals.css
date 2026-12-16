@@ -200,20 +200,24 @@ a, button, input, select, summary {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* Stagger the axes by a quarter turn so the lens never stops at an endpoint. */
+  /* The two axes run a quarter cycle apart, with inverse travel under the glass. */
   .loupe-travel {
-    animation: inspect-x 4.8s ease-in-out infinite, inspect-y 4.8s ease-in-out -1.2s infinite;
+    --direction: 1;
+    --duration: 8.4s;
+    animation: inspect-x var(--duration) ease-in-out infinite,
+      inspect-y var(--duration) ease-in-out calc(var(--duration) / -4) infinite;
   }
+  .loupe-counter { --direction: -1; }
 }
 
 @keyframes inspect-x {
-  0%, 100% { transform: translateX(-34px); }
-  50% { transform: translateX(118px); }
+  0%, 100% { transform: translateX(calc(-34px * var(--direction))); }
+  50% { transform: translateX(calc(96px * var(--direction))); }
 }
 
 @keyframes inspect-y {
   0%, 100% { translate: 0 0; }
-  50% { translate: 0 -33px; }
+  50% { translate: 0 calc(-30px * var(--direction)); }
 }
 
 .workspace-grid {

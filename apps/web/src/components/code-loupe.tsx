@@ -9,18 +9,25 @@ export function CodeLoupe() {
           <text x="21" y="89">{"} }"}</text>
         </g>
         <clipPath id="loupe-reveal">
-          <circle className="loupe-travel" cx="91" cy="65" r="22" />
+          <circle cx="91" cy="65" r="25" />
         </clipPath>
       </defs>
       <rect className="loupe-panel" x=".5" y=".5" width="279" height="101" rx="10" />
       <use href="#loupe-sample" className="loupe-code" />
-      <g clipPath="url(#loupe-reveal)">
-        <rect className="loupe-glass" width="280" height="102" />
-        <use href="#loupe-sample" className="loupe-highlight" />
-      </g>
-      <g className="loupe-travel loupe-ring">
-        <circle cx="91" cy="65" r="23" />
-        <path d="m107 81 11 11" />
+      <g className="loupe-travel">
+        <circle className="loupe-glass" cx="91" cy="65" r="25" />
+        <g clipPath="url(#loupe-reveal)">
+          {/* Undo the lens movement inside the zoom so its center stays on the same character. */}
+          <g transform="translate(91 65) scale(1.55) translate(-91 -65)">
+            <g className="loupe-travel loupe-counter">
+              <use href="#loupe-sample" className="loupe-highlight" />
+            </g>
+          </g>
+        </g>
+        <g className="loupe-ring">
+          <circle cx="91" cy="65" r="25" />
+          <path d="m109 83 12 12" />
+        </g>
       </g>
     </svg>
   );
