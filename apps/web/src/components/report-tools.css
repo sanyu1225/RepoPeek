@@ -1,0 +1,46 @@
+[data-report-tools] {
+  margin-block: 1rem;
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+[data-report-tools] .tool-row { display: flex; flex-wrap: wrap; gap: .45rem; }
+[data-report-tools] :is(button, input, select) {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--brand);
+  border-radius: .45rem;
+  padding: .38rem .65rem;
+  font: inherit;
+  cursor: pointer;
+}
+[data-report-tools] button:hover { background: var(--brand-soft); }
+[data-report-tools] details { margin-top: .65rem; }
+[data-report-tools] summary { cursor: pointer; font-weight: 600; }
+[data-report-tools] :is(input, select) { width: 100%; display: block; margin-block: .3rem .5rem; }
+[data-report-tools] :is(p, li, label) { margin-block: .45rem; color: var(--muted); }
+[data-report-tools] ul { max-height: 13rem; overflow-y: auto; }
+.path-steps { margin: .75rem 0 .75rem .5rem; border-left: 2px solid var(--line); }
+.path-steps li { position: relative; padding: .35rem .9rem; }
+.path-steps li::before {
+  content: "";
+  position: absolute;
+  left: -.37rem;
+  top: .75rem;
+  border-radius: 50%;
+  width: .6rem;
+  height: .6rem;
+  background: var(--brand);
+}
+.print-revision { display: none; }
+@media print {
+  :root, :root[data-theme] { color-scheme: light; }
+  [data-report-tools], [data-history], .site-header, .workspace-title, .scope, .access,
+  .scan-header, .scan-body > :not(.scan-report), .scan-preview { display: none !important; }
+  .site-shell, .workspace, .workspace-grid, .scan-panel, .scan-body, .scan-report {
+    display: block; padding: 0; margin: 0; max-width: none; width: 100%;
+    box-shadow: none; border: none; overflow: visible;
+  }
+  .print-revision { display: block; overflow-wrap: anywhere; }
+  .findings li, .report-title, .risk-summary { break-inside: avoid; }
+  .file-coverage:not([open]) { display: none; }
+}

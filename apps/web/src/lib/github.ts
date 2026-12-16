@@ -1,7 +1,8 @@
+import { binaryPath, headerLimit } from "../../../../packages/scanner/src/binary";
 import type { FileResult } from "@repopeek/scanner";
 import { ScanError, type ScanMessage } from "./scan-message";
 
-const configurationPaths = [
+export const configurationPaths = [
   "package.json",
   ".vscode/tasks.json",
   ".vscode/settings.json",
@@ -26,7 +27,7 @@ type Repository = Revision & {
   files: Record<string, RepositoryFile>;
 };
 type TextFile = Exclude<RepositoryFile, { status: "read" }> |
-  { status: "read"; text: string; bytes: number };
+  { status: "read"; text: string; bytes: number; header?: Uint8Array };
 type RepositoryReader = (path: string, maxBytes?: number) => Promise<RepositoryFile>;
 
 const fullSha = /^[a-f0-9]{40}$/i;
@@ -87,7 +88,7 @@ function repositoryTarget(input: string): { host: Host; name: string; ref?: Repo
   return { host: "github.com", name, ref: { kind: "commit", value } };
 }
 
-async function request(url: string, scanSignal?: AbortSignal): Promise<Response> {
+export async function request(url: string, scanSignal?: AbortSignal): Promise<Response> {
   try {
     scanSignal?.throwIfAborted();
     const timeout = AbortSignal.timeout(requestTimeoutMs);
@@ -110,12 +111,13 @@ function sizeLimit(maxBytes: number): ScanMessage {
   return { key: "sizeLimit", values: { kilobytes: maxBytes / 1024 } };
 }
 
-async function readText(response: Response, maxBytes = maxResponseBytes) {
+export async function readText(response: Response, maxBytes = maxResponseBytes, binary = false) {
   if (Number(response.headers.get("content-length")) > maxBytes) {
     void response.body?.cancel().catch(() => {});
     throw new ScanError(sizeLimit(maxBytes));
   }
 
+  const header = binary ? new Uint8Array(headerLimit) : undefined;
   const reader = response.body?.getReader();
 
   if (!reader) {
@@ -131,6 +133,7 @@ async function readText(response: Response, maxBytes = maxResponseBytes) {
       const { done, value } = await reader.read();
 
       if (done) {
+        if (header) return { text: "", bytes: bytesRead, header: header.slice(0, bytesRead) };
         return { text: text + decoder.decode(), bytes: bytesRead };
       }
 
@@ -140,7 +143,10 @@ async function readText(response: Response, maxBytes = maxResponseBytes) {
         throw new ScanError(sizeLimit(maxBytes));
       }
 
-      text += decoder.decode(value, { stream: true });
+      if (header) {
+        const start = bytesRead - value.length;
+        if (start < headerLimit) header.set(value.subarray(0, headerLimit - start), start);
+      } else text += decoder.decode(value, { stream: true });
     }
   } catch (error) {
     void reader.cancel().catch(() => {});
@@ -173,7 +179,7 @@ function cancelBody(response: Response): void {
   void response.body?.cancel().catch(() => {});
 }
 
-async function resolveCommit(name: string, ref?: RepositoryRef, signal?: AbortSignal): Promise<string> {
+export async function resolveCommit(name: string, ref?: RepositoryRef, signal?: AbortSignal): Promise<string> {
   // With no explicit ref, GitHub lists commits on the repository's default branch.
   const endpoint = !ref ? "commits?per_page=1"
     : ref.kind === "branch" ? `branches/${encodeURIComponent(ref.value)}`
@@ -287,7 +293,7 @@ async function readFile({ host, name, sha }: Revision, path: string, signal?: Ab
       return { status: "unavailable", reason: requestFailure(response) };
     }
 
-    const text = await readText(response, maxBytes);
+    const text = await readText(response, maxBytes, binaryPath.test(path));
     signal?.throwIfAborted();
     return { status: "read", ...text };
   } catch (error) {
@@ -301,7 +307,7 @@ async function readFile({ host, name, sha }: Revision, path: string, signal?: Ab
 
 function fileWithinLimit(file: TextFile, limit: number): RepositoryFile {
   if (file.status === "read") return file.bytes <= limit
-    ? { status: "read", text: file.text }
+    ? { status: "read", text: file.text, ...(file.header && { header: file.header }) }
     : { status: "unavailable", reason: sizeLimit(limit) };
   if (file.status === "unavailable" && file.reason.key === "sizeLimit") {
     return { status: "unavailable", reason: sizeLimit(limit) };
@@ -309,7 +315,7 @@ function fileWithinLimit(file: TextFile, limit: number): RepositoryFile {
   return file;
 }
 
-function validPath(path: unknown): path is string {
+export function validPath(path: unknown): path is string {
   return typeof path === "string" && !/[\\\u0000-\u001f\u007f\ud800-\udfff]/u.test(path) &&
     path.split("/").every(part => part && part !== "." && part !== "..");
 }
@@ -332,7 +338,7 @@ export function createRepositoryReader(revision: Revision, signal?: AbortSignal)
     // Readers with smaller limits can share the same pinned response.
     const fetchFile = readFile(revision, path, signal, webFileBytes).then(file => {
       if (file.status === "unavailable" && file.reason.key !== "sizeLimit") return file;
-      const weight = file.status === "read" ? file.text.length * 2 : 0;
+      const weight = file.status === "read" ? file.text.length * 2 + (file.header?.length ?? 0) : 0;
       cache.set(path, { file, weight });
       cacheBytes += weight;
       while (cache.size > cachedFiles || cacheBytes > cachedTextBytes) {
@@ -360,7 +366,7 @@ export function launchSourceReader(name: string, sha: string, host: Host = "gith
   return async (path: string) => fileWithinLimit(await readFile(revision, path), maxResponseBytes);
 }
 
-type TreeEntry = { path: string; size?: number; treeSha?: string };
+type TreeEntry = { path: string; size?: number; blobSha?: string; treeSha?: string };
 type Tree = { entries: TreeEntry[]; truncated: boolean };
 
 async function readTree(name: string, sha: string, recursive: boolean, signal?: AbortSignal): Promise<Tree> {
@@ -385,7 +391,7 @@ async function readTree(name: string, sha: string, recursive: boolean, signal?: 
     }
     if (entry.type === "blob" && (entry.mode === "100644" || entry.mode === "100755")) {
       if (!Number.isSafeInteger(entry.size) || entry.size < 0) throw new ScanError({ key: "webTreeUnreadable" });
-      return { path: entry.path, size: entry.size };
+      return { path: entry.path, size: entry.size, blobSha: typeof entry.sha === "string" && fullSha.test(entry.sha) ? entry.sha : undefined };
     }
     if (!recursive && entry.type === "tree") {
       if (entry.mode !== "040000" || typeof entry.sha !== "string" || !fullSha.test(entry.sha)) {
@@ -456,27 +462,86 @@ async function recoverTree({ name, sha }: Revision, partial: TreeEntry[], signal
   return { entries: [...entries.values()], truncated };
 }
 
+// Construct pages from the pinned revision. Provider-supplied links are never fetched.
+async function hostedTree({ host, name, sha }: Revision, signal?: AbortSignal): Promise<Tree> {
+  const pageSize = 100;
+  const bitbucketDepth = 8;
+  const base = host === "gitlab.com"
+    ? `https://gitlab.com/api/v4/projects/${encodeURIComponent(name)}/repository/tree?ref=${sha}&recursive=true&per_page=${pageSize}`
+    : host === "bitbucket.org"
+    ? `https://api.bitbucket.org/2.0/repositories/${name}/src/${sha}/?max_depth=${bitbucketDepth}&pagelen=${pageSize}`
+    : `https://gitee.com/api/v5/repos/${name}/git/trees/${sha}?recursive=1`;
+  const entries: TreeEntry[] = [];
+  const seen = new Set<string>();
+  let truncated = false;
+  const invalid = () => new ScanError({ key: "webTreeUnreadable" });
+
+  try {
+    for (let page = 1; page <= maxSubtrees; page++) {
+      const response = await request(host === "gitee.com" ? base : base + "&page=" + page, signal);
+      if (!response.ok) {
+        cancelBody(response);
+        throw new ScanError(requestFailure(response));
+      }
+      const { text } = await readText(response, treeResponseBytes);
+      const data = JSON.parse(text);
+      const rows = host === "gitlab.com" ? data : host === "gitee.com" ? data?.tree : data?.values;
+      if (!Array.isArray(rows)) throw invalid();
+      for (const row of rows) {
+        if (!validPath(row?.path) || seen.has(row.path) || typeof row.type !== "string") throw invalid();
+        if (seen.size >= maxFallbackEntries) return { entries, truncated: true };
+        seen.add(row.path);
+        if (host === "bitbucket.org") {
+          if (row.type === "commit_directory" && row.path.split("/").length >= bitbucketDepth) truncated = true;
+          if (row.commit && row.commit.hash !== sha) throw invalid();
+        }
+        const regular = host === "bitbucket.org"
+          ? row.type === "commit_file" && (!row.attributes || (Array.isArray(row.attributes) &&
+              row.attributes.every((attr: unknown) => attr === "executable")))
+          : row.type === "blob" && ["100644", "100755"].includes(String(row.mode));
+        // GitLab omits blob sizes. The streaming reader still enforces the byte cap.
+        if (regular && row.size != null && (!Number.isSafeInteger(row.size) || row.size < 0)) throw invalid();
+        entries.push(regular ? { path: row.path, size: row.size ?? 0 } : { path: row.path });
+      }
+      if (host === "gitee.com") return { entries, truncated: data.truncated !== false };
+      const more = host === "bitbucket.org" ? Boolean(data.next)
+        : rows.length >= pageSize || Boolean(response.headers.get("x-next-page"));
+      if (!more) return { entries, truncated };
+      if (!rows.length) throw invalid();
+    }
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (!entries.length) throw error;
+  }
+  return { entries, truncated: true };
+}
+
 export async function readWebSources(
   revision: Revision,
   { signal, read = createRepositoryReader(revision, signal) }: { signal?: AbortSignal; read?: RepositoryReader } = {},
 ) {
   const { host, name, sha } = revision;
   signal?.throwIfAborted();
-  if (host !== "github.com") return { status: "unavailable", reason: { key: "webHostUnsupported" } } as const;
 
   try {
     let tree: Tree | undefined;
-    try {
-      tree = await readTree(name, sha, true, signal);
-    } catch (error) {
-      if (!(error instanceof ScanError) || error.localized.key !== "sizeLimit") throw error;
+    if (host === "github.com") {
+      try {
+        tree = await readTree(name, sha, true, signal);
+      } catch (error) {
+        if (!(error instanceof ScanError) || error.localized.key !== "sizeLimit") throw error;
+      }
+      if (!tree || tree.truncated) tree = await recoverTree(revision, tree?.entries ?? [], signal);
+    } else {
+      tree = await hostedTree(revision, signal);
     }
-    if (!tree || tree.truncated) tree = await recoverTree(revision, tree?.entries ?? [], signal);
     signal?.throwIfAborted();
 
+    const blobIds: Record<string, string> = Object.create(null);
     const regularFiles = new Map<string, number>();
     const otherPaths = new Set<string>();
     for (const entry of tree.entries) {
+      if (entry.blobSha) blobIds[entry.path] = entry.blobSha;
       if (entry.size === undefined) otherPaths.add(entry.path);
       else regularFiles.set(entry.path, entry.size);
     }
@@ -484,6 +549,7 @@ export async function readWebSources(
     const { truncated } = tree;
     return {
       status: "read" as const,
+      blobIds,
       paths: [...regularFiles.keys(), ...otherPaths],
       truncated,
       read: async (path: string): Promise<RepositoryFile> => {

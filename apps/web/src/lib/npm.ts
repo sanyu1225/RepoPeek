@@ -74,6 +74,7 @@ async function parseArchive(bytes: Uint8Array): Promise<PackageFiles> {
     offset = start + Math.ceil(size / 512) * 512;
   }
   const traced = new Set<string>();
+  const hookFiles: PackageFiles["files"] = [];
   let trace: PackageFiles["trace"];
   try {
     const text = decoder.decode(manifest);
@@ -85,10 +86,15 @@ async function parseArchive(bytes: Uint8Array): Promise<PackageFiles> {
       trace = await analyzeLaunch<{ key: "dependencyPartial" }>({ status: "read", text }, async path => {
         const bytes = sources.get(path);
         if (!bytes) return { status: "missing" };
+        const previous = hookFiles.find(file => file.path === path);
+        if (previous) return { status: "read", text: previous.text };
         if (traced.size >= fileLimit) return { status: "unavailable", reason: { key: "dependencyPartial" } };
         traced.add(path);
-        try { return { status: "read", text: decoder.decode(bytes) }; }
-        catch { return { status: "unavailable", reason: { key: "dependencyPartial" } }; }
+        try {
+          const text = decoder.decode(bytes);
+          hookFiles.push({ path, text, traced: true });
+          return { status: "read", text };
+        } catch { return { status: "unavailable", reason: { key: "dependencyPartial" } }; }
       }, "installed-package");
     }
   } catch { partial = true; }
@@ -99,7 +105,7 @@ async function parseArchive(bytes: Uint8Array): Promise<PackageFiles> {
     try { files.push({ path, text: decoder.decode(sources.get(path)!) }); }
     catch { partial = true; }
   }
-  return { files, partial, trace };
+  return { files: [...hookFiles, ...files], partial, trace };
 }
 
 export async function readNpmPackage(dependency: LockedPackage, signal?: AbortSignal): Promise<PackageFiles | undefined> {

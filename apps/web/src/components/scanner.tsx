@@ -2,34 +2,24 @@
 
 import { useTranslations } from "next-intl"
 import { useEffect, useRef, useState } from "react"
+import { History } from "@/components/history"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { readNpmPackage } from "@/lib/npm"
-import { createRepositoryReader, evidenceUrl, type Host, readRepository, readWebSources, resolveRepository } from "@/lib/github"
-import { analyze, exampleFiles, type ScanReport } from "@repopeek/scanner"
-import type { WebProgress } from "@repopeek/scanner/web"
+import { ReportTools } from "@/components/report-tools"
+import { evidenceUrl } from "@/lib/github"
+import { analyze, exampleFiles, findingPriority, prioritize } from "@repopeek/scanner"
+import { groups as coverageOrder, runScan, type Progress, type Report } from "@/lib/scan-task"
+import type { LocalInput } from "@/lib/local"
 import { ScanError, type ScanMessage } from "@/lib/scan-message"
-
-const coverageOrder = ["config", "launch", "dependencies", "web", "python"] as const
-type CheckGroup = typeof coverageOrder[number]
-type Checks = ScanReport<ScanMessage>["checks"]
-
-type Report = {
-  host?: Host
-  name: string
-  sha?: string
-  findings: ScanReport["findings"]
-  checkGroups: Partial<Record<CheckGroup, Checks>>
-}
 
 const sampleResult = analyze<ScanMessage>(exampleFiles)
 const sampleReport = { findings: sampleResult.findings, checkGroups: { config: sampleResult.checks } }
 
-function ScannerReport({ host = "github.com", name, sha, findings, checkGroups, preview = false }: Report & { preview?: boolean }) {
+function ScannerReport({ host = "github.com", name, sha, findings, checkGroups, local, reused, preview = false }: Report & { preview?: boolean }) {
   const t = useTranslations("Scanner")
   const message = useTranslations("ScanMessage")
   const repoUrl = sha ? evidenceUrl(host, name, sha) : undefined
-  const coverage = coverageOrder.flatMap(group => {
+  const coverage = ([...coverageOrder, "archive"] as const).flatMap(group => {
     const checks = checkGroups[group]
     if (!checks) return []
     const counts = { checked: 0, missing: 0, unavailable: 0 }
@@ -39,17 +29,31 @@ function ScannerReport({ host = "github.com", name, sha, findings, checkGroups, 
     return [{ group, checks, counts, issue, missingManifest }]
   })
   const incomplete = coverage.some(({ counts }) => counts.unavailable > 0)
-  const visibleFindings = preview ? findings.slice(0, 2) : findings
+  const { priority, counts, ordered } = prioritize(findings)
+  const visibleFindings = preview ? findings.slice(0, 2) : ordered
+  const advice = priority === "none" && incomplete ? "incomplete" : priority
 
   return (
     <section className={preview ? "scan-report scan-preview" : "scan-report"} aria-label={t(preview ? "preview" : "report")}>
       <div className="report-title">
         <div>
-          <p className="report-type">{t(preview ? "preview" : sha ? "report" : "sample")}</p>
+          <p className="report-type">{t(preview ? "preview" : local ? "localReport" : sha ? "report" : "sample")}</p>
           <h2>{name}</h2>
         </div>
         {repoUrl && <a href={repoUrl}>{t("commit")} <code>{sha?.slice(0, 7)}</code></a>}
       </div>
+
+      {!preview && (
+        <div className="risk-summary" data-priority={priority}>
+          <h3>{t(`summary.${advice}`)}</h3>
+          <p>{t(`advice.${advice}`)}</p>
+          {findings.length > 0 && <ul>
+            {(["high", "review", "info"] as const).map(level => (
+              <li key={level} data-priority={level}>{t(`priority.${level}`)} <strong>{counts[level]}</strong></li>
+            ))}
+          </ul>}
+        </div>
+      )}
 
       {!preview && (
         <div className="report-coverage" data-incomplete={incomplete}>
@@ -57,6 +61,7 @@ function ScannerReport({ host = "github.com", name, sha, findings, checkGroups, 
             {t(incomplete ? findings.length ? "partialReport" : "partialEmpty" :
               findings.length ? "coverageComplete" : "empty")}
           </strong>
+          {!!reused && <p>{t("reused", {reused})}</p>}
           {coverage.map(({ group, checks, counts, issue, missingManifest }) => (
             <p key={group} data-coverage-group={group}>
               <strong>{t(`coverageGroups.${group}`)}</strong>{" · "}
@@ -68,9 +73,14 @@ function ScannerReport({ host = "github.com", name, sha, findings, checkGroups, 
         </div>
       )}
 
+      {!preview && (sha || local) && <ReportTools key={sha ?? name} report={{ host: local ? undefined : host, name, sha, findings, checkGroups, reused }} />}
+      {sha && !preview && <History key={sha + name} host={host} name={name} sha={sha} findings={findings} />}
+
       {visibleFindings.length ? (
         <ul className="findings">
-          {visibleFindings.map(({ phase, title, path, detail, line, chain, dependency, advisory }, index) => {
+          {visibleFindings.map((finding, index) => {
+            const { phase, title, path, detail, line, chain, dependency, advisory, origin } = finding
+            const level = findingPriority(finding)
             const source = line ? `${path}:${line}` : path
             const dependencyLabel = dependency && `${dependency.name}@${dependency.version}`
             const href = dependency
@@ -78,11 +88,17 @@ function ScannerReport({ host = "github.com", name, sha, findings, checkGroups, 
               : sha && evidenceUrl(host, name, sha, path, line)
             return (
               <li key={`${path}-${index}`} tabIndex={-1} data-evidence={preview || dependency ? undefined : JSON.stringify([path, String(line ?? ""), detail.key])}>
-                <span className="phase">{t(phase)}</span>
+                <div>
+                  <span className="phase">{t(phase)}</span>
+                  {!preview && <span className="priority-label" data-priority={level}>{t(`priority.${level}`)}</span>}
+                </div>
                 <div>
                   <h3>{typeof title === "string" ? title : message(title.key, title.values)}</h3>
                   <p>{message(detail.key, detail.values)}</p>
                   {chain && <p><code>{chain.join(" → ")}</code></p>}
+                  {origin && sha && <p>{t("flowOrigin")} <a href={evidenceUrl(host, name, sha, origin.path, origin.line)}>
+                    <code>{origin.path}:{origin.line}</code>
+                  </a></p>}
                   {dependencyLabel
                     ? <p><a href={href}>{dependencyLabel}</a> <code>{source}</code></p>
                     : href ? <a href={href}><code>{source}</code></a> : <code>{source}</code>}
@@ -122,7 +138,9 @@ export function Scanner() {
   const [error, setError] = useState<ScanMessage | null>(null)
   const [scanning, setScanning] = useState(false)
   const [cancelled, setCancelled] = useState(false)
-  const [webProgress, setWebProgress] = useState<WebProgress | null>(null)
+  const [progress, setProgress] = useState<Progress | null>(null)
+  const folder = useRef<HTMLInputElement>(null)
+  const zip = useRef<HTMLInputElement>(null)
 
   const activeScan = useRef<AbortController | null>(null)
   const focusEvidence = useRef("")
@@ -151,7 +169,7 @@ export function Scanner() {
     focusEvidence.current = ""
   }, [report])
 
-  async function scan(input: string) {
+  async function scan(input: string | LocalInput) {
     if (activeScan.current) return
     const controller = new AbortController()
     const { signal } = controller
@@ -159,54 +177,34 @@ export function Scanner() {
 
     setError(null)
     setReport(null)
-    setWebProgress(null)
+    setProgress(null)
     setCancelled(false)
     setScanning(true)
 
     try {
-      const revision = await resolveRepository(input, signal)
-      const read = createRepositoryReader(revision, signal)
-      const { host, name, sha, files } = await readRepository(revision, read)
-      const config = analyze(files)
-      const [{ analyzeLaunch }, { analyzeDependencies }, { analyzeWeb }, { analyzePython }] = await Promise.all([
-        import("@repopeek/scanner/launch"),
-        import("@repopeek/scanner/dependencies"),
-        import("@repopeek/scanner/web"),
-        import("@repopeek/scanner/python"),
-      ])
-      signal.throwIfAborted()
-      const manifest = files["package.json"]
-      const sources = readWebSources(revision, { signal, read })
-      const [launch, dependencies, web, python] = await Promise.all([
-        analyzeLaunch(manifest, read),
-        analyzeDependencies(manifest, read, dependency => readNpmPackage(dependency, signal)),
-        sources.then(inventory => analyzeWeb<ScanMessage>(inventory, progress => {
-          if (!signal.aborted) setWebProgress(progress)
-        })),
-        sources.then(analyzePython<ScanMessage>),
-      ])
-      signal.throwIfAborted()
-      const manifestIssue = config.checks.find(check => check.path === "package.json" && check.status !== "checked")
-      const manifestChecks = manifestIssue ? [manifestIssue] : []
-      setReport({
-        host, name, sha,
-        findings: [...config.findings, ...launch.findings, ...dependencies.findings, ...web.findings, ...python.findings],
-        checkGroups: {
-          config: config.checks,
-          launch: launch.checks.length ? launch.checks : manifestChecks,
-          dependencies: dependencies.checks.length ? dependencies.checks : manifestChecks,
-          web: web.checks,
-          python: python.checks,
-        },
+      const result = await runScan(input, signal, state => {
+        if (!signal.aborted) setProgress(state)
       })
+      if (!signal.aborted) setReport(result)
     } catch (cause) {
       if (!signal.aborted) setError(cause instanceof ScanError ? cause.localized : { key: "scanFailed" })
     } finally {
+      controller.abort()
       if (activeScan.current === controller) {
         activeScan.current = null
         setScanning(false)
       }
     }
+  }
+
+  function localScan(kind: LocalInput["kind"], input: HTMLInputElement) {
+    const files = Array.from(input.files ?? [])
+    input.value = ""
+    if (!files.length) return
+    if (files.length > 10000) { setReport(null); setError({key: "localLimit"}); return }
+    setRepository("")
+    focusEvidence.current = ""
+    void scan({kind, files})
   }
 
   function cancelScan() {
@@ -265,9 +263,17 @@ export function Scanner() {
               <Button type="button" variant="ghost" disabled={scanning} onClick={showExample}>{t("example")}</Button>
             </div>
           </form>
+          <div className="local-options">
+            <input type="file" hidden ref={zip} accept=".zip" onChange={e => localScan("zip", e.currentTarget)} />
+            <input type="file" hidden ref={folder} multiple {...{ webkitdirectory: "" }} onChange={e => localScan("folder", e.currentTarget)} />
+            <Button variant="outline" disabled={scanning} onClick={() => zip.current?.click()}>{t("openZip")}</Button>
+            <Button variant="outline" disabled={scanning} onClick={() => folder.current?.click()}>{t("openFolder")}</Button>
+            <p>{t("localNote")}</p>
+          </div>
+          {scanning && <progress aria-label={t("scanning")} max={coverageOrder.length} value={progress?.completed} />}
           {error && <p id="scan-error" role="alert" className="scan-error">{message(error.key, error.values)}</p>}
-          <p className={(scanning && webProgress) || cancelled ? "scan-progress" : "screen-reader"} role="status" aria-live="polite">
-            {scanning ? webProgress ? t("webProgress", webProgress) : t("fetching")
+          <p className={scanning || cancelled ? "scan-progress" : "screen-reader"} role="status" aria-live="polite">
+            {scanning ? progress ? t("scanProgress", {...progress, group: t(`coverageGroups.${progress.group}`)}) : t("fetching")
               : report ? t("ready", { count: report.findings.length })
               : cancelled ? t("scanCancelled") : ""}
           </p>

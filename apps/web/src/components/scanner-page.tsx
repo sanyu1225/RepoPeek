@@ -1,8 +1,8 @@
-import { LanguageLink } from "@/components/language-link";
+import { LanguagePicker } from "@/components/language-picker";
 import { CodeLoupe } from "@/components/code-loupe";
 import { Scanner } from "@/components/scanner";
 import { ThemePreference } from "@/components/theme-preference";
-import { dictionaries, locales, localePaths, type Locale } from "@/i18n/config";
+import { dictionaries, localePaths, type Locale } from "@/i18n/config";
 
 const checks = [
   ["VS Code", "editor", ".vscode/tasks.json · .vscode/settings.json"],
@@ -23,11 +23,7 @@ export function ScannerPage({ locale }: { locale: Locale }) {
           <span>RepoPeek</span>
         </a>
         <div className="header-controls">
-          <nav aria-label={Navigation.language}>
-            {locales.filter(option => option !== locale).map(option => (
-              <LanguageLink key={option} locale={option} path={localePaths[option]} />
-            ))}
-          </nav>
+          <LanguagePicker locale={locale} label={Navigation.language} paths={localePaths} />
           <ThemePreference />
         </div>
       </header>
@@ -65,7 +61,17 @@ export function ScannerPage({ locale }: { locale: Locale }) {
               <li>
                 <h3>{Home.web}</h3>
                 <p>{Home.webScope}</p>
-                <code>*.html · *.js · *.mjs · *.jsx</code>
+                <code>README · *.html · *.js · *.ts · *.tsx</code>
+              </li>
+              <li>
+                <h3>{Home.automation}</h3>
+                <p>{Home.automationScope}</p>
+                <code>*.py · *.sh · *.ps1 · Dockerfile · workflows</code>
+              </li>
+              <li>
+                <h3>{Home.project}</h3>
+                <p>{Home.projectScope}</p>
+                <code>pyproject.toml · .husky · .mcp.json · AGENTS.md</code>
               </li>
             </ul>
             <p className="scope-note">{Home.note}</p>
@@ -86,7 +92,7 @@ export function ScannerPage({ locale }: { locale: Locale }) {
             <article className="access-item">
               <div className="access-item-heading">
                 <h3>{Access.extensionTitle}</h3>
-                <span className="access-status">{Access.planned}</span>
+                <span className="access-status">{Access.localBuild}</span>
               </div>
               <p>{Access.extensionDescription}</p>
             </article>

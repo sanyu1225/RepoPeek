@@ -292,3 +292,75 @@ test("cancelling discovery aborts its outstanding fallback request", async (t) =
   await assert.rejects(result, { name: "AbortError" });
   assert.deepEqual(calls, [`${api}/git/trees/${sha}?recursive=1`, `${api}/git/trees/${sha}`]);
 });
+
+test("GitLab inventory uses pinned pages and the bounded reader even when sizes are absent", async t => {
+  const name = "team/sub/project";
+  const base = `https://gitlab.com/api/v4/projects/team%2Fsub%2Fproject/repository`;
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requests.push(url);
+    if (url.endsWith("&page=1")) return Response.json([{ path: "src/example.ts", type: "blob", mode: "100644" }],
+      { headers: { "x-next-page": "2" } });
+    if (url.endsWith("&page=2")) return Response.json([{ path: "link.js", type: "blob", mode: "120000" }]);
+    return new Response("const demo = 1");
+  });
+  const inventory = await readWebSources({ host: "gitlab.com", name, sha });
+  assert.equal(inventory.status, "read");
+  assert.equal(inventory.truncated, false);
+  assert.deepEqual(await inventory.read("src/example.ts"), { status: "read", text: "const demo = 1" });
+  assert.deepEqual(await inventory.read("link.js"), { status: "unavailable", reason: { key: "webFileUnsupported" } });
+  assert.deepEqual(requests, [
+    ...[1, 2].map(page => base + "/tree?ref=" + sha + "&recursive=true&per_page=100&page=" + page),
+    base + "/files/src%2Fexample.ts/raw?ref=" + sha,
+  ]);
+});
+
+test("Bitbucket paging never follows response URLs and preserves earlier pages on failure", async t => {
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requests.push(url);
+    if (url.endsWith("page=1")) return Response.json({ next: "https://fixture.invalid/untrusted", values: [
+      { type: "commit_file", path: "docs/README.md", size: 10, commit: { hash: sha } },
+      { type: "commit_file", path: "link.js", attributes: ["link"] },
+    ] });
+    return new Response(null, { status: 429 });
+  });
+  const inventory = await readWebSources({ host: "bitbucket.org", name: repo, sha });
+  assert.equal(inventory.status, "read");
+  assert.equal(inventory.truncated, true);
+  assert.deepEqual(inventory.paths, ["docs/README.md", "link.js"]);
+  assert.deepEqual(await inventory.read("link.js"), { status: "unavailable", reason: { key: "webFileUnsupported" } });
+  assert.deepEqual(requests, [1, 2].map(page =>
+    `https://api.bitbucket.org/2.0/repositories/${repo}/src/${sha}/?max_depth=8&pagelen=100&page=${page}`));
+});
+
+test("Gitee rejects unsafe paths, marks unknown coverage partial and skips oversized files", async t => {
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requests.push(url);
+    return Response.json({ tree: [
+      { type: "blob", path: requests.length === 1 ? "../outside.ts" : "large.ts", mode: "100755", size: 1024 * 1024 + 1 },
+    ] });
+  });
+  const revision = { host: "gitee.com" as const, name: repo, sha };
+  assert.deepEqual(await readWebSources(revision), { status: "unavailable", reason: { key: "webTreeUnreadable" } });
+  const inventory = await readWebSources(revision);
+  assert.equal(inventory.status, "read");
+  assert.equal(inventory.truncated, true);
+  assert.deepEqual(await inventory.read("large.ts"), { status: "unavailable", reason: { key: "sizeLimit", values: { kilobytes: 1024 } } });
+  assert.deepEqual(requests, Array(2).fill(`https://gitee.com/api/v5/repos/${repo}/git/trees/${sha}?recursive=1`));
+});
+
+test("pinned binary reads preserve non-text headers and enforce size limits", async t => {
+  const body = new Uint8Array(5000).fill(255);
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    assert.equal(String(url), raw + "/demo.bin");
+    return new Response(body);
+  });
+  const read = createRepositoryReader({ host: "github.com", name: repo, sha });
+  const file = await read("demo.bin");
+  assert.equal(file.status, "read");
+  assert.equal(file.header?.length, 4096);
+  assert.equal(file.header?.[0], 255);
+  assert.equal((await read("demo.bin", 256)).status, "unavailable");
+});
