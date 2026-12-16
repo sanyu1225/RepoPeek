@@ -1,0 +1,26 @@
+name: Bug report
+description: Report a problem using RepoPeek.
+body:
+  - type: markdown
+    attributes:
+      value: Remove private information from logs and screenshots. Report vulnerabilities privately using [SECURITY.md](https://github.com/sanyu1225/RepoPeek/blob/main/SECURITY.md).
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the scanning method, OS, browser or Node version and revision if known.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use the built-in demo or a harmless fixture when possible.
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Expected and actual results
+    validations:
+      required: true

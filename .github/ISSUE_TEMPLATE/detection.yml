@@ -1,0 +1,38 @@
+name: Detection feedback
+description: Report a false positive, missed detection or inaccurate coverage.
+body:
+  - type: markdown
+    attributes:
+      value: Use harmless text only. Remove secrets, private paths, live malicious URLs and payloads. For vulnerabilities in the scanner, see [SECURITY.md](https://github.com/sanyu1225/RepoPeek/blob/main/SECURITY.md).
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: What happened?
+      options:
+        - Share a harmless example
+        - False positive
+        - Missed detection
+        - Incorrect or missing coverage
+    validations:
+      required: true
+  - type: input
+    id: surface
+    attributes:
+      label: Scanning method and version
+      placeholder: Web folder scan, Chrome on macOS, revision if known
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Harmless example or description
+      description: Include the file type, a harmless match and a similar example that should pass. Use example.invalid and dummy values.
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: Expected and actual results
+      description: Include the warning, priority and any incomplete checks.
+    validations:
+      required: true

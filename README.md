@@ -1,26 +1,84 @@
 # RepoPeek
 
-Scan a public repository for common automatic execution settings before opening or installing it. The application runs in the browser and uses the hosting provider’s public endpoints.
+[![License MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/sanyu1225/RepoPeek/actions/workflows/ci.yml/badge.svg)](https://github.com/sanyu1225/RepoPeek/actions/workflows/ci.yml)
+
+**Review an unfamiliar repository before you open it in an editor, install dependencies or run a coding assignment.**
+
+RepoPeek reads files as data. It flags suspicious startup commands, dependency versions and source patterns, then shows the evidence and which checks could not finish. It never runs the target project or installs its dependencies.
+
+[Open the scanner](https://repopeek.dev) · [Scan coverage](docs/scan-coverage.md) · [Evaluation](docs/evaluation.md) · [Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/sanyu1225/RepoPeek/issues/new/choose)
+
+[![RepoPeek homepage with the repository input, local file controls and a report preview](docs/media/home.png)](docs/media/demo.gif)
+
+[Watch a short demo of the sample report](docs/media/demo.gif) · [See what's changed](CHANGELOG.md)
+
+## Review a coding assignment
+
+1. Open the scanner and paste a public repository URL. Try the built-in example first if you want to see a report without choosing a project.
+2. Review **High risk** findings first. Follow the file and line links to the scanned commit. For example, a task that starts when a workspace opens deserves attention before you launch your editor.
+3. Check **Coverage** for unreadable files, unsupported formats and analysis limits. Ask the sender about unexpected setup steps or unexplained dependencies before proceeding.
+
+**An empty report does not establish that a repository is safe or a recruiter is genuine.** Static analysis can miss behavior assembled at runtime. Legitimate tools can also match these rules.
+
+## Choose a scanning method
+
+| Method | Best for | Data access |
+| --- | --- | --- |
+| [Web app](https://repopeek.dev) | Public repositories on GitHub, GitLab, Bitbucket and experimental Gitee support | Your browser contacts the provider and may fetch selected public npm archives |
+| Local folder or ZIP | Private assignments and snapshots | Files stay in the browser. Registry downloads are skipped |
+| [Command line](#scan-a-directory) | Offline checks and local automation | Reads a directory with the bundled rules and advisory catalog |
+| [Chrome extension](docs/development.md#try-the-chrome-extension-locally) | Optional warnings while browsing public GitHub projects | Checks a subset of rules and links to the full report |
+| [GitHub Action](docs/development.md#scan-a-directory-offline) | Checking a checkout in CI | Installs the scanner in isolation and reports counts |
+
+Public scans resolve a revision before reading files. The report can link back to that commit even if a branch moves. Review exported reports before sharing them. Paths and labels may contain private information.
+
+## What gets checked
+
+| Area | Examples |
+| --- | --- |
+| Editor and startup | VS Code folder-open tasks, Dev Container commands, npm lifecycle scripts and Git hooks |
+| Dependencies | Published malicious npm versions, supported lockfiles, nested declarations and selected package archives |
+| Source code | JS/TS data flows, Python deserialization, decoded input reaching execution and selected credential flows into requests |
+| Project files | Shell and workflow commands, Python packaging, MCP settings, AI instructions and binary headers |
+| Social engineering | Setup instructions, clipboard replacement and historical network indicators |
+
+See [rule coverage and limits](docs/scan-coverage.md) for supported formats and [evaluation results](docs/evaluation.md) for incident-based examples and open-source controls.
 
 ## Run locally
 
-Requires Node.js 20.9 or later.
+Use Node.js 22 and npm. Run the following commands in a trusted checkout of RepoPeek.
 
 ```sh
+git clone https://github.com/sanyu1225/RepoPeek.git
+cd RepoPeek
 npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. Try the built-in example or enter a public GitHub repository.
+Visit [localhost:3000](http://localhost:3000). The web app exports to static files and requires no application server in production.
 
-## Project layout
+### Scan a directory
 
-- `apps/web` is the statically exported Next.js site, including GitHub acquisition and translations.
-- `packages/scanner` holds the runtime-independent TypeScript rules, findings, and source-line mapping.
+Keep the assignment in a separate directory. Run these commands from the RepoPeek checkout.
 
-Run the following commands from the repository root.
+```sh
+npm run build:cli
+node apps/cli/dist/repopeek.cjs ../assignment --json --fail-on high
+```
 
-## Build
+Exit code `1` means the selected risk threshold was reached. Exit code `2` indicates a scan error or unavailable checks under `--strict` when the risk threshold was not reached. Inspect `incomplete` and `checks` even on exit code `0`.
+
+## Contributing
+
+**Share a detection example without writing scanner code.** Copy a [small JSON example](examples/README.md), add a harmless match and a similar case that should pass, then run `npm run test:examples`. To suggest a pattern without a pull request, use the detection form below.
+
+Bug reports, translations and documentation improvements are welcome. Please follow the [community guidelines](CODE_OF_CONDUCT.md).
+
+- **Found a false positive or missed detection?** [Report a detection issue](https://github.com/sanyu1225/RepoPeek/issues/new?template=detection.yml) with the expected result and a minimal harmless example.
+- **Something broke?** [File a bug](https://github.com/sanyu1225/RepoPeek/issues/new?template=bug.yml) with your platform, steps and observed behavior.
+- **Have an idea?** [Propose a feature](https://github.com/sanyu1225/RepoPeek/issues/new?template=feature.yml) and describe who it helps.
+- **Ready to submit a change?** Fork the repository, branch from `main`, run the checks below and [open a pull request](https://github.com/sanyu1225/RepoPeek/compare). Include a matching example and a benign control for new rules.
 
 ```sh
 npm test
@@ -28,40 +86,12 @@ npm run typecheck
 npm run build
 ```
 
-Run `npm run test:e2e` with Chrome installed (or set `CHROME_PATH` to its executable) to verify npm archive scanning through the built web UI using local fixtures.
+Read the [contribution guide](CONTRIBUTING.md) for the review process and the [development guide](docs/development.md) for browser testing, packaging and deployment.
 
-The CI workflow runs the test suite, TypeScript checks, static build, and browser checks for the Web scanner and packaged extension. Set `REPOPEEK_TEST_SITE=https://repopeek.dev` when running `node --test test/npm-browser.test.mjs` to verify the deployed Web scanner against the release fixtures.
+## Security
 
-Serve the generated `apps/web/out/` directory on a static host. No backend service is required.
+Keep private repositories, secrets, live malicious links and executable samples out of public issues and pull requests. For vulnerabilities in RepoPeek itself, follow the [security reporting guide](SECURITY.md).
 
-## Scan scope
+## License
 
-The web scanner accepts project home URLs on github.com, gitlab.com (including subgroups), bitbucket.org and gitee.com (experimental). The Chrome extension currently targets GitHub. All file reads use a resolved commit. Self-hosted instances are outside the supported host list.
-
-On GitHub, use a repository URL or `owner/repo` to scan the default branch. To scan a specific version, paste its GitHub branch URL (`/tree/<branch>`) or commit URL (`/commit/<full SHA>`).
-
-RepoPeek pins the scan to a commit and reads root npm, VS Code, and Dev Container configuration files. VS Code checks include folder-open tasks and terminal profiles that pass shell command arguments, including profiles selected as the default in the workspace. When the scanner can locate a setting, the report links to its line at that commit. The web report groups coverage into configuration, launch scripts, dependencies, static web, and Python checks and lists the reasons for incomplete checks. It does not inspect every file or dependency. On GitHub, RepoPeek attempts a bounded directory walk when the recursive file inventory is incomplete. It reuses pinned file reads during each scan. Live scans are subject to GitHub's availability and anonymous API limits, and you can cancel a Web scan while it is running.
-
-On GitHub, the static web check scans HTML and JavaScript in the pinned file tree in batches. It starts with root and public index pages and their directly linked scripts, then checks other HTML pages and standalone JavaScript files, including JSX. The report records file tree failures, truncation and per-file read failures. It reads up to 1 MiB per file and accepts saved `.js.download` and `.mjs.download` assets. It flags a recognizable document or window copy handler that sets plain-text clipboard data and cancels the default copy action. The report links to the write for manual review. The rule covers inline callbacks and directly named local handlers. Browser execution, script imports, dynamically loaded scripts, and external resources are outside this check. A custom HTML base URL prevents following that page’s script references.
-
-The npm trace follows direct Node.js scripts and script aliases during install hooks and project startup. Startup coverage includes Vite module entries referenced by the root index.html, conventional Next.js pages, layouts and configuration, and conventional Create React App and react-app-rewired entries and configuration. Traced sources can use JavaScript, TypeScript, JSX, or TSX. It flags files where a network request (`fetch()`, Node.js HTTP(S) `get()` or `request()`, or calls to an imported Axios client, including aliases) appears together with dynamic code evaluation or a child-process import for manual review. Reports distinguish child_process imports from statically identified spawn() and exec() call sites, including imported aliases. A call site does not establish runtime execution. The trace handles statically recognizable segments in shell chains and pipes, local custom Vite roots and config paths, and Next.js project directories. For supported direct local data flows, the report identifies a request whose response reaches an evaluation API. It also reports network and execution signals in the same launch trace when it cannot establish a data flow. The checks are static and do not establish runtime execution. Literal sh and bash script entries are read as text. The trace follows simple nested shell and Node.js commands and flags literal curl or wget pipelines into sh or bash with line evidence. Unsupported shell statements stop that file’s trace and are reported as incomplete. Shell expansion, framework-generated routes and computed imports can leave checks incomplete.
-
-The web dependency check compares npm declarations and supported lockfiles with a small bundled list of published malicious versions. It links to the advisory and distinguishes a declared exact version, a range that could include it, and a lockfile match. Direct declarations can be checked when no lockfile is available. The catalog contains reviewed exact versions and is bundled locally. Maintainers can refresh or verify it with `node packages/scanner/scripts/refresh-npm-advisories.mjs` or by adding `--check`. The command reads advisory metadata from OSV.
-
-For npm package-lock, pnpm lockfile versions 5/6/9, and Yarn Classic or modern yarn.lock files, the scanner reads at most four registry packages, prioritizing packages with install scripts, and verifies archive SHA-512 against the lockfile when available. Modern Yarn pins the npm version but checksums its own cache format. For those entries RepoPeek verifies the public registry archive against the exact-version registry metadata and marks the Yarn checksum unverified. Workspace, patch and other unsupported resolutions can leave checks incomplete. The root packageManager selects the lockfile when declared, otherwise the first present npm, pnpm, or Yarn lockfile is used in that order. It checks up to 16 supported source files per package within size limits. The scanner follows npm script aliases and local Node.js imports from preinstall, install, and postinstall before spending the remaining file budget on other archive entries. Findings include the hook chain and can correlate signals across files reached by the same hook. Unresolved hook commands are reported as incomplete. Unverified archives, unsupported package sources, and files beyond those limits are reported as incomplete. Reports distinguish checks that completed from items the scanner could not verify.
-
-On GitHub, the Web scanner inspects conventional Python entry files, including `setup.py`, `__main__.py`, and Streamlit pages. It flags statically recognizable calls to imported pickle or joblib deserializers for review. It reads Python source as text and does not inspect the model artifacts or execute the application. Jupyter Notebook cells and other Python modules are outside this check.
-
-## Try the Chrome extension locally
-
-1. Run `npm ci` and `npm run build --workspace=@repopeek/browser-extension`.
-2. Open `chrome://extensions`, enable Developer mode, and load `apps/browser-extension/extension` as an unpacked extension.
-3. Open a GitHub repository, branch or commit page. The popup can open that target on repopeek.dev. Enable automatic checking to display on-page warnings for selected launch-script and clipboard findings.
-
-Automatic checks anonymously read public GitHub API and raw file endpoints. They inspect npm launch paths, folder-open VS Code tasks that pipe download output into a shell, and clipboard overwrites in HTML and local scripts under the same limits as the web scanner. The popup shows scan status and the resolved revision. A warning opens a full web scan at that commit and focuses the matching evidence. Completed results are cached in worker memory by repo, commit and rule version. Missing warnings do not indicate a clean scan: unsupported pages, read failures and other rules such as third-party dependency checks are outside the automatic alert flow.
-
-Build the store ZIP with `npm run package --workspace=@repopeek/browser-extension`. Verify the packaged archive in Chrome with `npm run test:chrome --workspace=@repopeek/browser-extension`. The public extension privacy notice is served at `/privacy.html`.
-
-## Contributing
-
-Community pull requests are welcome. See the [contribution guide](CONTRIBUTING.md) for scanner conventions, local checks and the review process.
+RepoPeek is available under the [MIT License](LICENSE). Third-party dependencies retain their respective licenses. [Build notices](docs/development.md#release-candidates) accompany the packaged files.

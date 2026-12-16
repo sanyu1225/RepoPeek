@@ -17,7 +17,7 @@ GitHub acquisition and scan rules share a per-file contract with read, missing, 
 | Scanner regression checks | Harmless fixtures exercise findings, clean inputs, and incomplete checks under `npm test`. |
 | Report evidence | Findings link to the setting's line at the scanned commit when available. |
 | Branch and commit URLs | Branch URLs and full commit URLs resolve to the requested ref. Plain repository URLs still use the default branch. |
-| Public release | Choose a project license and hosting destination, then verify both languages and a live scan on the deployed site. |
+| Public release | MIT license selected. Verify English, Traditional Chinese, Simplified Chinese and a live scan on the deployed site. |
 | Browser extension | Open the scanner from a GitHub repository page and reuse the web scan flow. |
 
 ## Completed development batch

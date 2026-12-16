@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a new check, workflow or usability improvement.
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Who needs this and what is difficult today?
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What should RepoPeek do?
+      description: For a detection idea, describe a harmless example and a similar case that should pass.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Trade-offs and alternatives
+      description: Consider privacy, permissions, performance and false positives.
