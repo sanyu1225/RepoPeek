@@ -15,8 +15,10 @@ try {
 
   if (compile.error) throw compile.error;
   if (compile.status === 0) {
+    const suffix = process.argv.includes("--examples") ? "community.test.js"
+      : process.argv.includes("--benchmark") ? "benchmark.test.js" : ".test.js";
     const testFiles = readdirSync(output, { recursive: true })
-      .filter(path => path.endsWith(".test.js"))
+      .filter(path => path.endsWith(suffix))
       .sort()
       .map(path => join(output, path));
     if (!testFiles.length) throw new Error("No compiled test files found");

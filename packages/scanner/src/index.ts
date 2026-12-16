@@ -6,7 +6,7 @@ export type ScanMessage<Key extends string = string> = {
 };
 
 export type FileResult<Reason extends ScanMessage = ScanMessage> =
-  | { status: "read"; text: string }
+  | { status: "read"; text: string; header?: Uint8Array }
   | { status: "missing" }
   | { status: "unavailable"; reason: Reason };
 
@@ -22,15 +22,25 @@ type RuleMessage = ScanMessage<
   "dependencyAdvisoryTitle" | "dependencyAdvisoryExact" | "dependencyAdvisoryRange" | "dependencyAdvisoryLocked" | "dependencyAdvisoryUnresolved" |
   "dependencyAdvisoryArchiveSkipped" | "dependencyAdvisoryCoverage" |
   "clipboardTitle" | "clipboardOverwrite" | "webScriptUnsupported" | "webScriptParse" | "webTreeTruncated" |
-  "pythonUnsafeLoadTitle" | "pythonUnsafeLoad" | "pythonParse"
+  "sourceFlowTitle" | "sourceFlow" | "sourceDecodeTitle" | "sourceDecode" | "sourceFlowPartial" |
+  "readmePipeTitle" | "readmePipe" | "readmeEncodedTitle" | "readmeEncoded" |
+  "sourceIndicatorTitle" | "sourceIndicator" | "sourceParse" | "sourceSensitiveTitle" | "sourceSensitive" | "sourceEnvironmentTitle" | "sourceEnvironment" |
+  "sourceObfuscatedTitle" | "sourceEscapes" | "sourceNames" |
+  "sourceCombinedTitle" | "sourceNetwork" | "sourceExecution" |
+  "automationPipeTitle" | "automationPipe" | "automationEncodedTitle" | "automationEncoded" |
+  "automationPersistenceTitle" | "automationPersistence" | "automationWorkflowTitle" | "automationWorkflow" |
+  "automationPartial" | "pythonDynamicTitle" | "pythonDynamic" | "dependencyBudget" |
+  "projectTitle" | "projectDetail" | "projectPartial" | "projectInstructions" |
+  "pythonSecret" | "pythonSecretTitle" | "pythonPartial" | "pythonUnsafeLoadTitle" | "pythonUnsafeLoad" | "pythonParse"
 >;
 
 type Finding = {
-  phase: "Editor" | "Install" | "Container" | "Run" | "Dependency" | "Web" | "Python";
+  phase: "Editor" | "Install" | "Container" | "Run" | "Dependency" | "Web" | "Python" | "Source" | "Automation" | "Project";
   title: string | RuleMessage;
   path: string;
   line?: number;
   chain?: string[];
+  origin?: { path: string; line: number };
   dependency?: { name: string; version: string };
   advisory?: { id: string; url: string };
   detail: RuleMessage;
@@ -44,6 +54,42 @@ export type ScanReport<Reason extends ScanMessage = ScanMessage> = {
     reason?: RuleMessage | Reason;
   }[];
 };
+
+export type Priority = "high" | "review" | "info";
+
+// Priority guides human review. Never infer trust from the number of matches.
+export function findingPriority(finding: Finding): Priority {
+  switch (finding.detail.key) {
+    case "launchResponseEval":
+    case "shellPipe":
+    case "taskPipe":
+    case "pythonSecret":
+    case "pythonDynamic":
+    case "automationPipe":
+    case "dependencyAdvisoryExact":
+    case "dependencyAdvisoryLocked":
+    case "sourceFlow":
+    case "sourceDecode":
+      return "high";
+    case "installScript":
+    case "containerCommand":
+    case "sourceEscapes":
+    case "sourceNames":
+      return "info";
+    default:
+      return "review";
+  }
+}
+
+export function prioritize(findings: Finding[]) {
+  const groups: Record<Priority, Finding[]> = { high: [], review: [], info: [] };
+  for (const finding of findings) groups[findingPriority(finding)].push(finding);
+  return {
+    priority: groups.high.length ? "high" : groups.review.length ? "review" : groups.info.length ? "info" : "none",
+    counts: { high: groups.high.length, review: groups.review.length, info: groups.info.length },
+    ordered: [...groups.high, ...groups.review, ...groups.info],
+  } as const;
+}
 
 type Config = Record<string, unknown>;
 type Inspection = {
@@ -423,3 +469,26 @@ export const exampleFiles = {
   },
   [containerPaths[1]]: { status: "missing" },
 } satisfies Record<string, FileResult>;
+
+// Discard command bodies entirely. Individual shell arguments can contain
+// credentials even if neither a recognizable token nor a flag is present.
+export function redactReport<R extends ScanMessage>(report: ScanReport<R>): ScanReport<R> {
+  const clean = (text: string) =>
+    text.length > 2048 || /(?:[?&]|\b)(?:[\w-]*(?:token|password|secret|api[_-]?key|authorization)|auth)\s*[:=]|\bbearer\s+|:\/\/[^/\s]+@|(?:gh[pousr]_|github_pat_|npm_|sk-|AKIA)[\w-]{12,}/i.test(text)
+      ? "[redacted]" : text;
+
+  function message<T extends ScanMessage>(input: T): T {
+    if (!input.values) return input;
+    const values = Object.fromEntries(Object.entries(input.values).map(([key, value]) =>
+      [key, key === "command" || key === "script" ? "[redacted]" : typeof value === "string" ? clean(value) : value]));
+    return { ...input, values };
+  }
+  return {
+    findings: report.findings.map(f => ({
+      ...f, path: clean(f.path), title: typeof f.title === "string" ? clean(f.title) : message(f.title),
+      detail: message(f.detail), chain: f.chain?.map(clean),
+      origin: f.origin && { ...f.origin, path: clean(f.origin.path) },
+    })),
+    checks: report.checks.map(c => ({ ...c, path: clean(c.path), reason: c.reason && message(c.reason) })),
+  };
+}

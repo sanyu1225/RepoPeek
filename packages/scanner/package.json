@@ -8,9 +8,13 @@
     "./launch": "./src/launch.ts",
     "./dependencies": "./src/dependencies.ts",
     "./web": "./src/web.ts",
+    "./automation": "./src/automation.ts",
+    "./project": "./src/project.ts",
+    "./source": "./src/source.ts",
     "./python": "./src/python.ts"
   },
   "scripts": {
+    "benchmark": "node ../../test/run.mjs --benchmark",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

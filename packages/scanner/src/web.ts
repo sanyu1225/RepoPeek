@@ -1,3 +1,4 @@
+import { type Node, node, children, identifier, literal, member, call } from "./syntax";
 import { parse } from "@babel/parser";
 import { parse as parseHtml } from "parse5";
 import type { FileResult, ScanMessage, ScanReport } from "./index";
@@ -6,52 +7,12 @@ const filesPerBatch = 6;
 const htmlPath = /\.html?$/i;
 const scriptPath = /\.(?:m?js(?:\.download)?|jsx)$/i;
 const entryPoints = /^(?:public\/)?index\.html?$/i;
-const coveragePath = "*.html / *.htm / *.js / *.mjs / *.jsx";
+const readmePath = /(?:^|\/)readme(?:\.(?:md|markdown|rst|txt|mdx))?$/i;
+const coveragePath = "*.html / *.htm / *.js / *.mjs / *.jsx / README";
 
-type WebSources<Reason extends ScanMessage> =
+export type WebSources<Reason extends ScanMessage> =
   | { status: "unavailable"; reason: Reason }
   | { status: "read"; paths: string[]; truncated: boolean; read(path: string): Promise<FileResult<Reason>> };
-
-type Node = {
-  type: string;
-  loc?: { start: { line: number } };
-  [key: string]: unknown;
-};
-
-function node(value: unknown): Node | undefined {
-  if (value && typeof value === "object" && "type" in value && typeof value.type === "string") {
-    return value as Node;
-  }
-}
-
-function* children(parent: Node) {
-  for (const value of Object.values(parent)) {
-    for (const item of Array.isArray(value) ? value : [value]) {
-      const child = node(item);
-      if (child) yield child;
-    }
-  }
-}
-
-function identifier(value: unknown): string | undefined {
-  const syntax = node(value);
-  if (syntax?.type === "Identifier" && typeof syntax.name === "string") return syntax.name;
-}
-
-function literal(value: unknown): unknown {
-  const syntax = node(value);
-  if (syntax?.type === "StringLiteral") return syntax.value;
-}
-
-function member(value: unknown, name: string): Node | undefined {
-  const syntax = node(value);
-  if (syntax?.type !== "MemberExpression" && syntax?.type !== "OptionalMemberExpression") return;
-  if ((syntax.computed ? literal(syntax.property) : identifier(syntax.property)) === name) return syntax;
-}
-
-function call(syntax: Node) {
-  return syntax.type === "CallExpression" || syntax.type === "OptionalCallExpression";
-}
 
 function callable(syntax: Node | undefined): syntax is Node & { type: "ArrowFunctionExpression" | "FunctionExpression" | "FunctionDeclaration" } {
   return syntax?.type === "ArrowFunctionExpression" || syntax?.type === "FunctionExpression" ||
@@ -220,6 +181,33 @@ function pageScripts(html: string) {
   return { scripts, hasBase };
 }
 
+// Match literal, single-line examples only. Treat all links and commands as text.
+// Split at pipe boundaries to avoid repeatedly scanning long lines for a matching sink.
+function inspectReadme(path: string, text: string, findings: ScanReport["findings"]) {
+  const download = /(?:^|[\s`$(>])(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)(?:\.exe)?\s+/i;
+  const interpreter = /^\s*(?:sudo\s+)?(?:\/bin\/)?(?:ba|z)?sh\b|^\s*(?:python3?|node|iex|invoke-expression|powershell|pwsh)\b/i;
+  const encoded = /(?:^|[\s`$(>])(?:powershell|pwsh)(?:\.exe)?\s+(?:-[\w-]+\s+){0,8}-(?:e|enc|encodedcommand)\s+[A-Za-z0-9+/]{8,}={0,2}/i;
+  let pipeReported = false;
+  let encodedReported = false;
+  for (const [index, line] of text.split(/\r\n?|\n/).entries()) {
+    if (!pipeReported && line.includes("|")) {
+      const commands = line.split(/([;&|])/);
+      for (let i = 1; i < commands.length; i += 2) {
+        if (commands[i] === "|" && interpreter.test(commands[i + 1]) && download.test(commands[i - 1])) {
+          findings.push({ phase: "Web", path, line: index + 1, title: { key: "readmePipeTitle" }, detail: { key: "readmePipe" } });
+          pipeReported = true;
+          break;
+        }
+      }
+    }
+    if (!encodedReported && encoded.test(line)) {
+      findings.push({ phase: "Web", path, line: index + 1, title: { key: "readmeEncodedTitle" }, detail: { key: "readmeEncoded" } });
+      encodedReported = true;
+    }
+    if (pipeReported && encodedReported) break;
+  }
+}
+
 export type WebProgress = { processed: number; findings: number };
 
 export async function analyzeWeb<Reason extends ScanMessage>(
@@ -232,10 +220,11 @@ export async function analyzeWeb<Reason extends ScanMessage>(
     return result;
   }
   const pages = sources.paths.filter(path => htmlPath.test(path)).sort();
+  const readmes = sources.paths.filter(path => readmePath.test(path)).sort();
   const scriptFiles = sources.paths.filter(path => scriptPath.test(path)).sort();
   if (sources.truncated) {
     result.checks.push({ path: coveragePath, status: "unavailable", reason: { key: "webTreeTruncated" } });
-  } else if (!pages.length && !scriptFiles.length) {
+  } else if (!pages.length && !scriptFiles.length && !readmes.length) {
     result.checks.push({ path: coveragePath, status: "missing" });
   }
   const seenScripts = new Set<string>();
@@ -315,6 +304,20 @@ export async function analyzeWeb<Reason extends ScanMessage>(
       reportProgress(batch.length);
       await checkScripts(scripts);
     }
+  }
+
+  for (let index = 0; index < readmes.length; index += filesPerBatch) {
+    const batch = readmes.slice(index, index + filesPerBatch);
+    const files = await Promise.all(batch.map(path => read(path)));
+    for (const [offset, path] of batch.entries()) {
+      const file = files[offset];
+      if (file.status !== "read") recordRead(path, file);
+      else {
+        result.checks.push({ path, status: "checked" });
+        inspectReadme(path, file.text, result.findings);
+      }
+    }
+    reportProgress(batch.length);
   }
 
   await checkPages(pages.filter(path => entryPoints.test(path)));

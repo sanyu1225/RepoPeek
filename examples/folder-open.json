@@ -1,0 +1,7 @@
+{
+  "description": "A folder-open task deserves review even when the command just prints a message.",
+  "rule": "automaticTask",
+  "path": ".vscode/tasks.json",
+  "match": "{\"tasks\":[{\"type\":\"shell\",\"command\":\"echo demo\",\"runOptions\":{\"runOn\":\"folderOpen\"}}]}",
+  "control": "{\"tasks\":[{\"type\":\"shell\",\"command\":\"echo demo\"}]}"
+}

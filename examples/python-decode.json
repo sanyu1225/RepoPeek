@@ -1,0 +1,7 @@
+{
+  "description": "A decoded digit passed to eval should be distinguished from displaying the same digit.",
+  "rule": "pythonDynamic",
+  "path": "example.py",
+  "match": "import base64\nvalue = base64.b64decode('MQ==')\neval(value)",
+  "control": "import base64\nvalue = base64.b64decode('MQ==')\nprint(value)"
+}

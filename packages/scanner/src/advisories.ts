@@ -11,6 +11,440 @@ type NpmAdvisory = {
 
 export const npmAdvisories: readonly NpmAdvisory[] = [
   {
+    "name": "@betterleaks/cli-darwin-x64",
+    "version": "2.0.0-rc.21",
+    "id": "MAL-2026-21872",
+    "url": "https://osv.dev/vulnerability/MAL-2026-21872",
+    "modified": "2026-12-14T19:45:21.269441302Z"
+  },
+  {
+    "name": "@brrrty/darwin-x64",
+    "version": "0.2.78",
+    "id": "MAL-2026-21873",
+    "url": "https://osv.dev/vulnerability/MAL-2026-21873",
+    "modified": "2026-12-14T19:45:15.715668741Z"
+  },
+  {
+    "name": "@camera.ui/camera-ui-nvr-darwin-amd64",
+    "version": "1.8.5",
+    "id": "MAL-2026-21874",
+    "url": "https://osv.dev/vulnerability/MAL-2026-21874",
+    "modified": "2026-12-14T19:45:23.547139080Z"
+  },
+  {
+    "name": "@ctrl/tinycolor",
+    "version": "4.1.1",
+    "id": "MAL-2025-47141",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47141",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@ctrl/tinycolor",
+    "version": "4.1.2",
+    "id": "MAL-2025-47141",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47141",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@ctrl/torrent-file",
+    "version": "4.1.1",
+    "id": "MAL-2025-47142",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47142",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@ctrl/torrent-file",
+    "version": "4.1.2",
+    "id": "MAL-2025-47142",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47142",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@ctrl/transmission",
+    "version": "7.3.1",
+    "id": "MAL-2025-47143",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47143",
+    "modified": "2026-11-19T06:45:04.373313509Z"
+  },
+  {
+    "name": "@ctrl/ts-base32",
+    "version": "4.0.1",
+    "id": "MAL-2025-47144",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47144",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@ctrl/ts-base32",
+    "version": "4.0.2",
+    "id": "MAL-2025-47144",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47144",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@exla/rudder",
+    "version": "5.1.49",
+    "id": "MAL-2026-21875",
+    "url": "https://osv.dev/vulnerability/MAL-2026-21875",
+    "modified": "2026-12-14T19:45:21.422399793Z"
+  },
+  {
+    "name": "@exla/rudder",
+    "version": "5.1.57",
+    "id": "MAL-2026-21875",
+    "url": "https://osv.dev/vulnerability/MAL-2026-21875",
+    "modified": "2026-12-14T19:45:21.422399793Z"
+  },
+  {
+    "name": "@huobi-lib/vulcan-js-sdk",
+    "version": "10.10.0",
+    "id": "MAL-2025-47145",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47145",
+    "modified": "2026-03-19T12:41:18.307767Z"
+  },
+  {
+    "name": "@huobi-lib/vulcan-js-sdk",
+    "version": "10.11.0",
+    "id": "MAL-2025-47145",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47145",
+    "modified": "2026-03-19T12:41:18.307767Z"
+  },
+  {
+    "name": "@keb-org/consol-darwin-x64",
+    "version": "0.4.0",
+    "id": "MAL-2026-21876",
+    "url": "https://osv.dev/vulnerability/MAL-2026-21876",
+    "modified": "2026-12-14T19:45:21.893763211Z"
+  },
+  {
+    "name": "@nativescript-community/arraybuffers",
+    "version": "1.1.6",
+    "id": "MAL-2025-47146",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47146",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/arraybuffers",
+    "version": "1.1.7",
+    "id": "MAL-2025-47146",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47146",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/arraybuffers",
+    "version": "1.1.8",
+    "id": "MAL-2025-47146",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47146",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/gesturehandler",
+    "version": "2.0.35",
+    "id": "MAL-2025-47147",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47147",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/perms",
+    "version": "3.0.5",
+    "id": "MAL-2025-47148",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47148",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/perms",
+    "version": "3.0.6",
+    "id": "MAL-2025-47148",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47148",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/perms",
+    "version": "3.0.7",
+    "id": "MAL-2025-47148",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47148",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/perms",
+    "version": "3.0.8",
+    "id": "MAL-2025-47148",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47148",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/perms",
+    "version": "3.0.9",
+    "id": "MAL-2025-47148",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47148",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/sentry",
+    "version": "4.6.43",
+    "id": "MAL-2025-47149",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47149",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/sqlite",
+    "version": "3.5.2",
+    "id": "MAL-2025-47150",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47150",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/sqlite",
+    "version": "3.5.3",
+    "id": "MAL-2025-47150",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47150",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/sqlite",
+    "version": "3.5.4",
+    "id": "MAL-2025-47150",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47150",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/sqlite",
+    "version": "3.5.5",
+    "id": "MAL-2025-47150",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47150",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/text",
+    "version": "1.6.10",
+    "id": "MAL-2025-47151",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47151",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/text",
+    "version": "1.6.11",
+    "id": "MAL-2025-47151",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47151",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/text",
+    "version": "1.6.12",
+    "id": "MAL-2025-47151",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47151",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/text",
+    "version": "1.6.13",
+    "id": "MAL-2025-47151",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47151",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/text",
+    "version": "1.6.9",
+    "id": "MAL-2025-47151",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47151",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/typeorm",
+    "version": "0.2.30",
+    "id": "MAL-2025-47152",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47152",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/typeorm",
+    "version": "0.2.31",
+    "id": "MAL-2025-47152",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47152",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/typeorm",
+    "version": "0.2.32",
+    "id": "MAL-2025-47152",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47152",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/typeorm",
+    "version": "0.2.33",
+    "id": "MAL-2025-47152",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47152",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-collectionview",
+    "version": "6.0.6",
+    "id": "MAL-2025-47153",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47153",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-drawer",
+    "version": "0.1.30",
+    "id": "MAL-2025-47154",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47154",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-image",
+    "version": "4.5.6",
+    "id": "MAL-2025-47155",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47155",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-bottomsheet",
+    "version": "7.2.72",
+    "id": "MAL-2025-47156",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47156",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-core",
+    "version": "7.2.72",
+    "id": "MAL-2025-47157",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47157",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-core",
+    "version": "7.2.73",
+    "id": "MAL-2025-47157",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47157",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-core",
+    "version": "7.2.74",
+    "id": "MAL-2025-47157",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47157",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-core",
+    "version": "7.2.75",
+    "id": "MAL-2025-47157",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47157",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-core",
+    "version": "7.2.76",
+    "id": "MAL-2025-47157",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47157",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-core-tabs",
+    "version": "7.2.72",
+    "id": "MAL-2025-47158",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47158",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-core-tabs",
+    "version": "7.2.73",
+    "id": "MAL-2025-47158",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47158",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-core-tabs",
+    "version": "7.2.74",
+    "id": "MAL-2025-47158",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47158",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-core-tabs",
+    "version": "7.2.75",
+    "id": "MAL-2025-47158",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47158",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-core-tabs",
+    "version": "7.2.76",
+    "id": "MAL-2025-47158",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47158",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-tabs",
+    "version": "7.2.72",
+    "id": "MAL-2025-47159",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47159",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-tabs",
+    "version": "7.2.73",
+    "id": "MAL-2025-47159",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47159",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-tabs",
+    "version": "7.2.74",
+    "id": "MAL-2025-47159",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47159",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-material-tabs",
+    "version": "7.2.75",
+    "id": "MAL-2025-47159",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47159",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-pager",
+    "version": "14.1.35",
+    "id": "MAL-2025-47160",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47160",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-pager",
+    "version": "14.1.36",
+    "id": "MAL-2025-47160",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47160",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-pager",
+    "version": "14.1.37",
+    "id": "MAL-2025-47160",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47160",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@nativescript-community/ui-pager",
+    "version": "14.1.38",
+    "id": "MAL-2025-47160",
+    "url": "https://osv.dev/vulnerability/MAL-2025-47160",
+    "modified": "2025-09-17T06:23:36Z"
+  },
+  {
+    "name": "@sedge-hq/sedge-darwin-arm64",
+    "version": "0.26.2",
+    "id": "MAL-2026-21877",
+    "url": "https://osv.dev/vulnerability/MAL-2026-21877",
+    "modified": "2026-12-14T19:45:21.890943463Z"
+  },
+  {
+    "name": "@xuansi/darwin-arm64",
+    "version": "0.8.0",
+    "id": "MAL-2026-21878",
+    "url": "https://osv.dev/vulnerability/MAL-2026-21878",
+    "modified": "2026-12-14T19:45:20.924393840Z"
+  },
+  {
     "name": "animatecss-tailwind-adapter",
     "version": "2.0.6",
     "id": "MAL-2026-17665",
@@ -23,6 +457,20 @@ export const npmAdvisories: readonly NpmAdvisory[] = [
     "id": "MAL-2026-17666",
     "url": "https://osv.dev/vulnerability/MAL-2026-17666",
     "modified": "2026-10-20T22:30:05.359406280Z"
+  },
+  {
+    "name": "ansi-regex",
+    "version": "6.2.1",
+    "id": "MAL-2025-46966",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46966",
+    "modified": "2025-09-12T01:13:34Z"
+  },
+  {
+    "name": "ansi-styles",
+    "version": "6.2.2",
+    "id": "MAL-2025-46967",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46967",
+    "modified": "2025-09-12T01:13:34Z"
   },
   {
     "name": "axios",
@@ -39,6 +487,13 @@ export const npmAdvisories: readonly NpmAdvisory[] = [
     "modified": "2026-04-07T14:52:30.013937Z"
   },
   {
+    "name": "backslash",
+    "version": "0.2.1",
+    "id": "MAL-2025-46968",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46968",
+    "modified": "2025-09-16T06:44:29.448384Z"
+  },
+  {
     "name": "chalk",
     "version": "5.6.1",
     "id": "MAL-2025-46969",
@@ -53,11 +508,123 @@ export const npmAdvisories: readonly NpmAdvisory[] = [
     "modified": "2025-09-17T04:01:14Z"
   },
   {
+    "name": "coa",
+    "version": "2.0.3",
+    "id": "GHSA-73qr-pfmq-6rp8",
+    "url": "https://osv.dev/vulnerability/GHSA-73qr-pfmq-6rp8",
+    "modified": "2022-09-07T22:16:29Z"
+  },
+  {
+    "name": "coa",
+    "version": "2.0.4",
+    "id": "GHSA-73qr-pfmq-6rp8",
+    "url": "https://osv.dev/vulnerability/GHSA-73qr-pfmq-6rp8",
+    "modified": "2022-09-07T22:16:29Z"
+  },
+  {
+    "name": "coa",
+    "version": "2.1.1",
+    "id": "GHSA-73qr-pfmq-6rp8",
+    "url": "https://osv.dev/vulnerability/GHSA-73qr-pfmq-6rp8",
+    "modified": "2022-09-07T22:16:29Z"
+  },
+  {
+    "name": "coa",
+    "version": "2.1.3",
+    "id": "GHSA-73qr-pfmq-6rp8",
+    "url": "https://osv.dev/vulnerability/GHSA-73qr-pfmq-6rp8",
+    "modified": "2022-09-07T22:16:29Z"
+  },
+  {
+    "name": "coa",
+    "version": "3.0.1",
+    "id": "GHSA-73qr-pfmq-6rp8",
+    "url": "https://osv.dev/vulnerability/GHSA-73qr-pfmq-6rp8",
+    "modified": "2022-09-07T22:16:29Z"
+  },
+  {
+    "name": "coa",
+    "version": "3.1.3",
+    "id": "GHSA-73qr-pfmq-6rp8",
+    "url": "https://osv.dev/vulnerability/GHSA-73qr-pfmq-6rp8",
+    "modified": "2022-09-07T22:16:29Z"
+  },
+  {
+    "name": "color-convert",
+    "version": "3.1.1",
+    "id": "MAL-2025-46971",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46971",
+    "modified": "2025-09-16T06:44:36.975424Z"
+  },
+  {
+    "name": "color-name",
+    "version": "2.0.1",
+    "id": "MAL-2025-46972",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46972",
+    "modified": "2025-09-16T06:44:30.196915Z"
+  },
+  {
+    "name": "color-string",
+    "version": "2.1.1",
+    "id": "MAL-2025-46973",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46973",
+    "modified": "2025-09-16T06:44:38.313754Z"
+  },
+  {
     "name": "debug",
     "version": "4.4.2",
     "id": "MAL-2025-46974",
     "url": "https://osv.dev/vulnerability/MAL-2025-46974",
     "modified": "2025-09-16T06:44:36.384185Z"
+  },
+  {
+    "name": "error-ex",
+    "version": "1.3.3",
+    "id": "MAL-2025-46975",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46975",
+    "modified": "2025-09-16T06:44:38.889557Z"
+  },
+  {
+    "name": "eslint-config-prettier",
+    "version": "10.1.6",
+    "id": "MAL-2025-6022",
+    "url": "https://osv.dev/vulnerability/MAL-2025-6022",
+    "modified": "2025-07-21T06:24:05Z"
+  },
+  {
+    "name": "eslint-config-prettier",
+    "version": "10.1.7",
+    "id": "MAL-2025-6022",
+    "url": "https://osv.dev/vulnerability/MAL-2025-6022",
+    "modified": "2025-07-21T06:24:05Z"
+  },
+  {
+    "name": "eslint-config-prettier",
+    "version": "8.10.1",
+    "id": "MAL-2025-6022",
+    "url": "https://osv.dev/vulnerability/MAL-2025-6022",
+    "modified": "2025-07-21T06:24:05Z"
+  },
+  {
+    "name": "eslint-config-prettier",
+    "version": "9.1.1",
+    "id": "MAL-2025-6022",
+    "url": "https://osv.dev/vulnerability/MAL-2025-6022",
+    "modified": "2025-07-21T06:24:05Z"
+  },
+  {
+    "name": "has-ansi",
+    "version": "6.0.1",
+    "id": "MAL-2025-46976",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46976",
+    "modified": "2025-09-12T01:13:34Z"
+  },
+  {
+    "name": "is-arrayish",
+    "version": "0.3.3",
+    "id": "MAL-2025-46977",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46977",
+    "modified": "2025-09-16T06:44:37.192192Z"
   },
   {
     "name": "redux-ace",
@@ -76,10 +643,73 @@ export const npmAdvisories: readonly NpmAdvisory[] = [
     "reviewUrl": "https://slowmist.medium.com/threat-intelligence-uncovering-a-web3-interview-scam-bb366694b7f3"
   },
   {
+    "name": "simple-swizzle",
+    "version": "0.2.3",
+    "id": "MAL-2025-46978",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46978",
+    "modified": "2025-09-16T06:44:40.051364Z"
+  },
+  {
+    "name": "slice-ansi",
+    "version": "7.1.1",
+    "id": "MAL-2025-46979",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46979",
+    "modified": "2025-09-12T01:13:35Z"
+  },
+  {
+    "name": "strip-ansi",
+    "version": "7.1.1",
+    "id": "MAL-2025-46980",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46980",
+    "modified": "2025-09-12T01:13:35Z"
+  },
+  {
+    "name": "supports-color",
+    "version": "10.2.1",
+    "id": "MAL-2025-46981",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46981",
+    "modified": "2025-09-12T01:13:35Z"
+  },
+  {
+    "name": "supports-hyperlinks",
+    "version": "4.1.1",
+    "id": "MAL-2025-46982",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46982",
+    "modified": "2025-09-12T01:13:35Z"
+  },
+  {
     "name": "tailwind-animatecss-uniform",
     "version": "2.0.7",
     "id": "MAL-2026-17667",
     "url": "https://osv.dev/vulnerability/MAL-2026-17667",
     "modified": "2026-10-09T15:33:30.325840331Z"
+  },
+  {
+    "name": "ua-parser-js",
+    "version": "0.7.29",
+    "id": "GHSA-pjwm-rvh2-c87w",
+    "url": "https://osv.dev/vulnerability/GHSA-pjwm-rvh2-c87w",
+    "modified": "2026-07-15T22:30:43.045853758Z"
+  },
+  {
+    "name": "ua-parser-js",
+    "version": "0.8.0",
+    "id": "GHSA-pjwm-rvh2-c87w",
+    "url": "https://osv.dev/vulnerability/GHSA-pjwm-rvh2-c87w",
+    "modified": "2026-07-15T22:30:43.045853758Z"
+  },
+  {
+    "name": "ua-parser-js",
+    "version": "1.0.0",
+    "id": "GHSA-pjwm-rvh2-c87w",
+    "url": "https://osv.dev/vulnerability/GHSA-pjwm-rvh2-c87w",
+    "modified": "2026-07-15T22:30:43.045853758Z"
+  },
+  {
+    "name": "wrap-ansi",
+    "version": "9.0.1",
+    "id": "MAL-2025-46983",
+    "url": "https://osv.dev/vulnerability/MAL-2025-46983",
+    "modified": "2025-09-12T01:13:35Z"
   },
 ];
