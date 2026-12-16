@@ -10,9 +10,14 @@
   "scripts": {
     "dev": "npm run dev --workspace=@repopeek/web",
     "build": "npm run build --workspace=@repopeek/web",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "node test/run.mjs && node --test packages/scanner/test/advisory-updater.test.mjs && npm test --workspace=@repopeek/browser-extension",
-    "test:e2e": "npm run build && node --test test/npm-browser.test.mjs"
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p apps/cli",
+    "build:cli": "node apps/cli/build.mjs",
+    "scan": "node apps/cli/build.mjs && node apps/cli/dist/repopeek.cjs",
+    "test": "npm run build:cli && node --test test/cli.test.mjs && node test/run.mjs && node --test packages/scanner/test/advisory-updater.test.mjs && npm test --workspace=@repopeek/browser-extension",
+    "test:e2e": "npm run build && node --test test/npm-browser.test.mjs",
+    "benchmark:projects": "node apps/cli/build.mjs && node test/reference-projects.mjs",
+    "test:examples": "node test/run.mjs --examples",
+    "package:candidate": "node scripts/release-candidate.mjs"
   },
   "engines": {
     "node": ">=20.9.0"

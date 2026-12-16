@@ -9,3 +9,7 @@ next-env.d.ts
 .repopeek-test-*/
 apps/browser-extension/extension/generated/
 apps/browser-extension/dist/
+
+apps/cli/dist/
+
+/release-candidate/

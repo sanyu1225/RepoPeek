@@ -1,0 +1,22 @@
+name: RepoPeek
+description: Check a local checkout statically without installing its dependencies
+inputs:
+  path:
+    description: Directory relative to the workspace
+    default: "."
+  fail-on:
+    description: high, review or never
+    default: high
+  strict:
+    description: Fail on unavailable checks
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Run isolated RepoPeek scanner
+      shell: bash
+      env:
+        TARGET: ${{ inputs.path }}
+        THRESHOLD: ${{ inputs.fail-on }}
+        STRICT: ${{ inputs.strict }}
+      run: bash "$GITHUB_ACTION_PATH/apps/cli/action.sh"
