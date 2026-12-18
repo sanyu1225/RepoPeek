@@ -13,6 +13,8 @@
 
 ### Changed
 
+- Show high-priority editor and launch warnings while the extension continues scanning. Share active scans across tabs and reuse unchanged public files in worker memory.
+- Run independent web and source checks in parallel for eligible large remote scans.
 - Combined language choices into one dropdown and made the homepage magnifier loop when motion is enabled.
 - Added nested npm declaration checks and expanded the bundled advisory catalog.
 

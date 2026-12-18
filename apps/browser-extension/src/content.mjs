@@ -21,27 +21,53 @@ document.addEventListener("visibilitychange", scheduleDismissal);
 function badge(visible) {
   chrome.runtime.sendMessage({ type: "notice-badge", visible }).catch(() => {});
 }
-let generation = 0;
+let connection;
 let enabled = false;
 let status = { state: "off" };
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message === "scan-status") respond({ ...status, url: current });
 });
 
-async function refresh() {
+function refresh() {
   const url = enabled && repositoryTarget(location.href)?.url;
   if (url === current) return;
   current = url;
-  const revision = ++generation;
+  connection?.disconnect();
+  connection = undefined;
   dismiss();
   if (status.state === "notice") badge(false);
   status = { state: url ? "scanning" : "off" };
   if (!url) return;
-  const result = await chrome.runtime.sendMessage("check-repository").catch(() => null);
-  if (revision !== generation || repositoryTarget(location.href)?.url !== url) return;
-  status = result ?? { state: "failed" };
-  if (status.state === "notice") badge(true);
-  if (status.state !== "warning") return;
+  const port = chrome.runtime.connect({ name: "check-repository" });
+  connection = port;
+  function failed() {
+    status = status.pending ? { ...status, pending: false, partial: true } : { state: "failed" };
+  }
+  port.onDisconnect.addListener(() => {
+    if (connection === port) failed();
+  });
+  port.onMessage.addListener(result => {
+    if (connection !== port || repositoryTarget(location.href)?.url !== url) return;
+    if (result.state !== "scanning" && !result.pending) {
+      connection = undefined;
+      port.disconnect();
+    }
+    if (result.state === "failed") {
+      failed();
+      status.reason = result.reason;
+      return;
+    }
+    const alreadyShown = status.state === "warning" && status.report === result.report;
+    status = result;
+    if (result.state === "notice") badge(true);
+    if (result.state === "warning" && !alreadyShown) {
+      dismiss();
+      showWarning(result);
+    }
+  });
+}
+
+function showWarning(result) {
   banner = document.createElement("aside");
   const root = banner.attachShadow({ mode: "closed" });
   const style = document.createElement("style");

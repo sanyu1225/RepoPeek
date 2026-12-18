@@ -10,6 +10,8 @@
   "seconds": {"message": "$1 秒"},
   "state_notice": {"message": "README 含有下載後直接執行的指令"},
   "state_off": {"message": "自動檢查已關閉"},
+  "filesRead": {"message": "已讀取 $1 個檔案"},
+  "checkingFiles": {"message": "正在檢查檔案…"},
   "state_scanning": {"message": "掃描中"},
   "state_warning": {"message": "發現可疑行為"},
   "state_complete": {"message": "已完成，未命中提醒規則"},

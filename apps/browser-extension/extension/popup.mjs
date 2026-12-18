@@ -32,9 +32,12 @@ try {
       const state = !toggle.checked ? "off" : info?.url === target.url ? info.state : "reload";
       const current = toggle.checked && info?.url === target.url ? info : null;
       report = current?.report;
-      status.textContent = [target.name, message("state_" + state), current?.sha?.slice(0, 7),
+      status.textContent = [target.name, message("state_" + state),
+        current?.filesRead ? chrome.i18n.getMessage("filesRead", [String(current.filesRead)]) :
+          (current?.deep || current?.pending) && message("checkingFiles"),
+        current?.sha?.slice(0, 7),
         state === "notice" && current.path + (current.line ? ":" + current.line : ""),
-        current?.partial && state !== "partial" && message("state_partial"),
+        !current?.pending && current?.partial && state !== "partial" && message("state_partial"),
         current?.reason === "rateLimit" && message("rateLimit")].filter(Boolean).join(" · ");
     }
     await update();

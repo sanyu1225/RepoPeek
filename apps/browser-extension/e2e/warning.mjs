@@ -30,10 +30,11 @@ try {
       const api = `https://api.github.com/repos/${repo}`;
       if (url === api + "/commits?per_page=1") return Response.json([{ sha }]);
       if (url === api + "/git/trees/" + sha + "?recursive=1") {
+        if (repo === "team/demo") await new Promise(resolve => { globalThis.releaseTree = resolve; });
         return Response.json({ truncated: false, tree: repo === "team/website" ? [
           { type: "blob", mode: "100644", size: 75, path: "page.html" },
           { type: "blob", mode: "100644", size: 300 * 1024 + 150, path: "page_files/saved.js.download" },
-        ] : repo === "team/demo" ? [] : [
+        ] : repo === "team/demo" ? [{type:"blob", mode:"100644", size:128, path:".vscode/tasks.json"}] : [
           { type: "blob", mode: "100644", size: 110, path: repo === "team/source" ? "unused.ts" : "README.md" },
         ] });
       }
@@ -86,6 +87,16 @@ try {
   const { root } = await client.send("DOM.getDocument", {depth:-1, pierce:true});
   assert.match(JSON.stringify(root), /tasks\.json:7/);
   assert.match(JSON.stringify(root), /scan=1/);
+  const tabId = await worker.evaluate(async () => (await chrome.tabs.query({active:true, currentWindow:true}))[0].id);
+  const preview = await worker.evaluate(id => chrome.tabs.sendMessage(id, "scan-status"), tabId);
+  assert.equal(preview.pending, true);
+  await (await page.waitForSelector("aria/" + catalog.dismiss.message)).click();
+  await worker.evaluate(() => globalThis.releaseTree());
+  await popup.waitForFunction(async id => {
+    const result = await chrome.tabs.sendMessage(id, "scan-status");
+    return result.state === "warning" && !result.pending;
+  }, { timeout: 6000, polling: 100 }, tabId);
+  assert.equal(await page.$("aside"), null, "completion should not reopen a dismissed preview");
   await page.evaluate(() => history.pushState({}, "", "/team/demo/issues"));
   await page.waitForSelector("aside", {hidden:true});
   await page.goto("https://github.com/team/website");
@@ -103,7 +114,6 @@ try {
   await page.waitForSelector("aside", {hidden:true});
 
   await page.goto("https://github.com/team/readme");
-  const tabId = await worker.evaluate(async () => (await chrome.tabs.query({active:true, currentWindow:true}))[0].id);
   async function checkBadge(expected) {
     await popup.waitForFunction(async (tabId, expected) =>
       await chrome.action.getBadgeText({tabId}) === expected, {timeout:6000, polling:200}, tabId, expected);

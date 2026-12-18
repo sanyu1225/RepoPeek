@@ -10,6 +10,8 @@
   "seconds": {"message": "$1 seconds"},
   "state_notice": {"message": "README contains a download-and-run command"},
   "state_off": {"message": "Automatic checks off"},
+  "filesRead": {"message": "Read $1 files"},
+  "checkingFiles": {"message": "Checking files…"},
   "state_scanning": {"message": "Scanning"},
   "state_warning": {"message": "Suspicious behavior found"},
   "state_complete": {"message": "Completed without matching alert rules"},
