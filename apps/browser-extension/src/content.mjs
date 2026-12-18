@@ -51,7 +51,7 @@ async function refresh() {
       display:grid; place-items:center; padding:0; border:0; border-radius:50%;
       background:transparent; color:#d7e8e1; cursor:pointer; font:24px/1 system-ui;
     }
-    button:hover { background:#ffffff20; color:white; }
+    button:hover { color:white; }
     :focus-visible { outline:2px solid #90ecc3; outline-offset:2px; }
     strong { display:block; padding-right:32px; }
     p { margin:10px 0; }
