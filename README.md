@@ -2,6 +2,7 @@
 
 [![License MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/sanyu1225/RepoPeek/actions/workflows/ci.yml/badge.svg)](https://github.com/sanyu1225/RepoPeek/actions/workflows/ci.yml)
+[![Add RepoPeek to Chrome](https://img.shields.io/badge/Chrome_Web_Store-Add_to_Chrome-1967D2)](https://chromewebstore.google.com/detail/repopeek/phkajpfondahpgkbfiionffonpdgopji)
 
 **Review an unfamiliar repository before you open it in an editor, install dependencies or run a coding assignment.**
 
@@ -28,7 +29,7 @@ RepoPeek reads files as data. It flags suspicious startup commands, dependency v
 | [Web app](https://repopeek.dev) | Public repositories on GitHub, GitLab, Bitbucket and experimental Gitee support | Your browser contacts the provider and may fetch selected public npm archives |
 | Local folder or ZIP | Private assignments and snapshots | Files stay in the browser. Registry downloads are skipped |
 | [Command line](#scan-a-directory) | Offline checks and local automation | Reads a directory with the bundled rules and advisory catalog |
-| [Chrome extension](docs/development.md#try-the-chrome-extension-locally) | Optional warnings while browsing public GitHub projects | Checks a subset of rules and links to the full report |
+| [Chrome extension](https://chromewebstore.google.com/detail/repopeek/phkajpfondahpgkbfiionffonpdgopji) | Optional warnings while browsing public GitHub projects | Checks a subset of rules and links to the full report |
 | [GitHub Action](docs/development.md#scan-a-directory-offline) | Checking a checkout in CI | Installs the scanner in isolation and reports counts |
 
 Public scans resolve a revision before reading files. The report can link back to that commit even if a branch moves. Review exported reports before sharing them. Paths and labels may contain private information.

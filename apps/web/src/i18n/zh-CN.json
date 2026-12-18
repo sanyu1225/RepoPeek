@@ -30,8 +30,8 @@
     "webDescription": "粘贴公开仓库的地址即可开始扫描。",
     "webAction": "前往网页扫描",
     "extensionTitle": "浏览器扩展程序",
-    "comingSoon": "敬请期待",
-    "extensionDescription": "Chrome 扩展程序推出后，你可以在 GitHub 上收到关于可疑脚本、README 命令和源代码的警告，并查看对应版本的扫描报告。",
+    "extensionInstall": "添加至 Chrome",
+    "extensionDescription": "开启自动扫描后，浏览 GitHub 公开仓库时，扩展程序会提醒你留意可疑的脚本、README 命令和源代码。点击警告即可查看对应版本的扫描报告。",
     "extensionPrivacy": "扩展程序隐私政策"
   },
   "Navigation": {

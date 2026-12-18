@@ -229,8 +229,9 @@ test("browser verifies package archives, assignment evidence and coverage", asyn
             assert.equal(await page.$eval(".language-picker", el => el.value), lang);
             assert.equal(await page.evaluate(() => localStorage.getItem("repopeek.locale")), lang);
             assert.ok(await page.$eval(".site-header", el => el.scrollWidth <= el.clientWidth));
-            const status = { en: "Coming soon", "zh-TW": "敬請期待", "zh-CN": "敬请期待" };
-            assert.equal(await page.$eval(".access-status", el => el.textContent), status[lang]);
+            const install = { en: "Add to Chrome", "zh-TW": "加到 Chrome", "zh-CN": "添加至 Chrome" };
+            const store = "https://chromewebstore.google.com/detail/repopeek/phkajpfondahpgkbfiionffonpdgopji";
+            assert.equal(await page.$eval(`.access-item a[href="${store}"]`, el => el.innerText), install[lang]);
             assert.ok(await page.$('.access-item a[href="/privacy.html"]'));
             const canonical = "https://repopeek.dev" + url.pathname;
             assert.equal(await page.$eval('link[rel="canonical"]', el => el.href), canonical);

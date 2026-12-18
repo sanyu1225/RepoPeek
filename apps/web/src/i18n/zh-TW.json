@@ -30,8 +30,8 @@
     "webDescription": "貼上公開的 repo 網址，就能開始掃描。",
     "webAction": "前往網頁掃描",
     "extensionTitle": "瀏覽器擴充套件",
-    "comingSoon": "敬請期待",
-    "extensionDescription": "Chrome 擴充套件推出後，你可以在 GitHub 上收到可疑腳本、README 指令和原始碼的警告，並查看對應版本的掃描報告。",
+    "extensionInstall": "加到 Chrome",
+    "extensionDescription": "開啟自動掃描後，瀏覽 GitHub 公開專案時，擴充套件會提醒你留意可疑的腳本、README 指令和原始碼。點選警告即可查看對應版本的掃描報告。",
     "extensionPrivacy": "擴充套件隱私權政策"
   },
   "Navigation": {

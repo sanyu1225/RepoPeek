@@ -90,12 +90,18 @@ export function ScannerPage({ locale }: { locale: Locale }) {
               <a href="#repo-url">{Access.webAction}</a>
             </article>
             <article className="access-item">
-              <div className="access-item-heading">
-                <h3>{Access.extensionTitle}</h3>
-                <span className="access-status">{Access.comingSoon}</span>
-              </div>
+              <h3>{Access.extensionTitle}</h3>
               <p>{Access.extensionDescription}</p>
-              <a href="/privacy.html">{Access.extensionPrivacy}</a>
+              <div className="extension-links">
+                <a
+                  href="https://chromewebstore.google.com/detail/repopeek/phkajpfondahpgkbfiionffonpdgopji"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {Access.extensionInstall}
+                </a>
+                <a href="/privacy.html">{Access.extensionPrivacy}</a>
+              </div>
             </article>
           </div>
         </section>

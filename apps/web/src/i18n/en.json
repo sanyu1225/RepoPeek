@@ -30,8 +30,8 @@
     "webDescription": "Open RepoPeek and paste a public repository URL.",
     "webAction": "Go to web scanner",
     "extensionTitle": "Browser extension",
-    "comingSoon": "Coming soon",
-    "extensionDescription": "The Chrome extension will flag suspicious scripts, README commands and source code on GitHub. Open a warning to review the exact commit.",
+    "extensionInstall": "Add to Chrome",
+    "extensionDescription": "Enable automatic checks to see warnings about suspicious scripts, README commands and source code on public GitHub repositories. Open a warning to review the exact commit.",
     "extensionPrivacy": "Extension privacy policy"
   },
   "Navigation": { "language": "Language", "theme": "Color theme", "system": "System", "light": "Light", "dark": "Dark" },
