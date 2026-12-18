@@ -124,7 +124,7 @@
     "sourceDecodeTitle": "Decoded input in dynamic code",
     "sourceDecode": "A static trace connects decoding at {origin} to dynamic code evaluation here. Execution is unconfirmed.",
     "sourceFlowPartial": "Some flows were not verified due to unsupported control flow, bindings, imports or analysis limits.",
-    "readmePipeTitle": "README suggests executing a download",
+    "readmePipeTitle": "README contains a download-and-run command",
     "readmePipe": "This example sends downloaded content to a shell or interpreter. Review the source before following it.",
     "readmeEncodedTitle": "README suggests an encoded PowerShell command",
     "readmeEncoded": "The command hides its instructions in encoded text. Ask for readable steps before running it.",

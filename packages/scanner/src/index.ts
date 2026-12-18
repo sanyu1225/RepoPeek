@@ -71,6 +71,7 @@ export function findingPriority(finding: Finding): Priority {
     case "sourceFlow":
     case "sourceDecode":
       return "high";
+    case "readmePipe":
     case "installScript":
     case "containerCommand":
     case "sourceEscapes":

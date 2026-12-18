@@ -48,3 +48,17 @@ button:disabled {
   opacity: .55;
   cursor: not-allowed;
 }
+h1 { margin-bottom: 12px; }
+label { display: flex; gap: 8px; align-items: center; }
+input { margin: 0; accent-color: var(--action); }
+.duration { margin-top: 12px; justify-content: space-between; }
+select {
+  padding: 6px;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+#privacy { display: inline-block; margin-top: 10px; color: var(--action); }

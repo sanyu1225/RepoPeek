@@ -142,7 +142,7 @@
     "sourceDecodeTitle": "動態執行解碼後的內容",
     "sourceDecode": "靜態追蹤顯示 {origin} 解碼的內容流向此處的動態執行函式，尚未確認實際執行。",
     "sourceFlowPartial": "部分控制流程、變數或匯入無法解析，或已達分析上限。部分資料流未能確認。",
-    "readmePipeTitle": "README 建議直接執行下載內容",
+    "readmePipeTitle": "README 含有下載後直接執行的指令",
     "readmePipe": "此範例將下載內容交給 Shell 或直譯器執行。照做前請先確認來源。",
     "readmeEncodedTitle": "README 建議使用編碼的 PowerShell 指令",
     "readmeEncoded": "指令內容已編碼。請先向作者索取可讀的操作步驟。",

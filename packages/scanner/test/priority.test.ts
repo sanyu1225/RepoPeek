@@ -22,6 +22,7 @@ test("rank concrete flows and exact advisories above co-occurrence and ranges wi
 test("priority depends on evidence, never on counts or repository age", () => {
   assert.equal(prioritize([]).priority, "none");
   assert.equal(prioritize(Array(100).fill(item("installScript"))).priority, "info");
+  assert.equal(prioritize([item("readmePipe")]).priority, "info");
   assert.equal(prioritize([item("readmePipe"), item("sourceExecution")]).priority, "review");
   assert.equal(prioritize([item("taskPipe")]).priority, "high");
 });

@@ -125,5 +125,15 @@ test("automatic scan is opt-in and returns evidence pinned to the scanned commit
   assert.equal(requests.filter(url => url.includes("/git/trees/" + sha)).length, 1);
   sha = "f".repeat(40);
   assignment = { "README.md": assignment["README.md"] };
-  assert.equal((await run()).rule, "readmePipe");
+  const notice = await run();
+  assert.equal(notice.rule, "readmePipe");
+  assert.equal(notice.state, "notice");
+  assert.match(notice.report, /rule=readmePipe&line=1/);
+  sha = "1".repeat(40);
+  assignment["README.md"] += "\npwsh -EncodedCommand AAAAAAAA";
+  assert.equal((await run()).state, "warning");
+  assert.equal((await run()).rule, "readmeEncoded");
+  sha = "2".repeat(40);
+  assignment["README.md"] = "curl https://fixture.invalid/sample";
+  assert.equal((await run()).state, "complete");
 });

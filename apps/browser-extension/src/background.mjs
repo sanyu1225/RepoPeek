@@ -9,7 +9,7 @@ const active = new Map();
 const risk = new Set(["shellPipe", "launchEval", "launchResponseEval", "processCall", "processCrossCall", "taskPipe", "clipboardOverwrite",
   "readmePipe", "readmeEncoded"]);
 // Bump when the alert rules change. Entries live only for this worker lifetime.
-const rulesVersion = 8;
+const rulesVersion = 9;
 const cache = new Map();
 async function scan(target) {
   const revision = await resolveRepository(target.url);
@@ -30,8 +30,10 @@ async function scan(target) {
   const partial = checks.some(item => item.status === "unavailable");
   const candidates = [...config.findings, ...launch.findings, ...web.findings, ...source.findings]
     .filter(item => item.phase === "Source" || risk.has(item.detail.key));
-  const finding = prioritize(candidates).ordered[0];
-  const state = finding ? "warning" : partial ? "partial" : "complete";
+  const ordered = prioritize(candidates).ordered;
+  // A documentation example must never hide an actionable warning.
+  const finding = ordered.find(item => item.detail.key !== "readmePipe") ?? ordered[0];
+  const state = finding?.detail.key === "readmePipe" ? "notice" : finding ? "warning" : partial ? "partial" : "complete";
   const result = { state, sha, partial };
   if (finding) {
     const url = new URL(scannerUrl({ url: `https://github.com/${name}/commit/${sha}` }, chrome.i18n.getUILanguage()));
@@ -51,6 +53,12 @@ async function scan(target) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message?.type === "notice-badge" && sender.frameId === 0 && sender.tab) {
+    const tabId = sender.tab.id;
+    if (message.visible) chrome.action.setBadgeBackgroundColor({ tabId, color: "#FFCE57" });
+    chrome.action.setBadgeText({ tabId, text: message.visible ? "!" : "" });
+    return;
+  }
   const target = repositoryTarget(sender.url);
   if (message !== "check-repository" || !target || sender.frameId !== 0) return;
   (async () => {

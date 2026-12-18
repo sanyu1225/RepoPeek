@@ -3,11 +3,11 @@
 <link rel="canonical" href="https://repopeek.dev/privacy/">
 <main><h1>RepoPeek extension privacy</h1>
 <p>Automatic checks are off by default. When enabled, the extension recognizes supported GitHub repository pages and requests public commit metadata and selected files directly from api.github.com and raw.githubusercontent.com, without GitHub credentials. Those hosts receive the requests and your IP address.</p>
-<p>Analysis runs in your browser. The on/off preference stays in local Chrome storage. Up to 100 completed scan summaries are kept in memory while the extension worker is running. They contain a repository identifier, revision, status and, when applicable, the finding location. Closing the worker clears this cache. RepoPeek does not send automatic scan results to a RepoPeek server or analytics service.</p>
+<p>Analysis runs in your browser. Automatic check and dismissal preferences stay in local Chrome storage. Up to 100 completed scan summaries are kept in memory while the extension worker is running. They contain a repository identifier, revision, status and, when applicable, the finding location. Closing the worker clears this cache. RepoPeek does not send automatic scan results to a RepoPeek server or analytics service.</p>
 <p>Opening a report visits repopeek.dev. Your browser passes the repository and evidence location in the URL fragment. The web app reads public files from the repository host and may fetch pinned packages from the npm registry. The hosting service receives the page request and IP address. Turn off automatic checks from the extension popup at any time.</p>
-<section lang="zh-TW"><h2>擴充套件隱私權政策</h2><p>自動檢查預設關閉。開啟後，擴充套件會使用 GitHub 公開 API 與原始檔服務讀取目前專案的 commit 和部分檔案，不附帶 GitHub 登入憑證。這些服務會收到請求與 IP 位址。分析在瀏覽器內完成。</p><p>開關設定存在本機 Chrome。背景程式在記憶體保留最多 100 筆已完成的掃描摘要，包含專案、版本、狀態與命中位置；背景程式結束就會清除。擴充套件不會將自動檢查結果傳送到 RepoPeek 伺服器或分析服務。</p><p>點擊報告會開啟 repopeek.dev，透過網址片段將專案與證據位置帶入網頁。網站代管服務會收到網頁請求與 IP 位址。完整掃描會向代管平台讀取檔案，也可能向 npm Registry 讀取套件。可隨時從擴充套件關閉自動檢查。</p></section>
+<section lang="zh-TW"><h2>擴充套件隱私權政策</h2><p>自動檢查預設關閉。開啟後，擴充套件會使用 GitHub 公開 API 與原始檔服務讀取目前專案的 commit 和部分檔案，不附帶 GitHub 登入憑證。這些服務會收到請求與 IP 位址。分析在瀏覽器內完成。</p><p>自動檢查與警告關閉時間設定儲存在本機 Chrome。背景程式在記憶體保留最多 100 筆已完成的掃描摘要，包含專案、版本、狀態與命中位置；背景程式結束就會清除。擴充套件不會將自動檢查結果傳送到 RepoPeek 伺服器或分析服務。</p><p>點擊報告會開啟 repopeek.dev，透過網址片段將專案與證據位置帶入網頁。網站代管服務會收到網頁請求與 IP 位址。完整掃描會向代管平台讀取檔案，也可能向 npm Registry 讀取套件。可隨時從擴充套件關閉自動檢查。</p></section>
 <section lang="zh-CN"><h2>扩展程序隐私政策</h2>
 <p>自动检查默认关闭。开启后，扩展程序通过 GitHub 公开 API 和原始文件服务读取当前项目的提交信息和部分文件，不附带 GitHub 登录凭据。这些服务会收到请求和 IP 地址。分析在浏览器内完成。</p>
-<p>开关设置保存在本地 Chrome 中。后台进程在内存中最多保留 100 条扫描摘要，包含项目、版本、状态和匹配位置。进程结束后缓存会被清除。扩展程序不会将自动扫描结果发送到 RepoPeek 服务器或分析服务。</p>
+<p>自动检查和警告关闭时间设置保存在本地 Chrome 中。后台进程在内存中最多保留 100 条扫描摘要，包含项目、版本、状态和匹配位置。进程结束后缓存会被清除。扩展程序不会将自动扫描结果发送到 RepoPeek 服务器或分析服务。</p>
 <p>点击报告会打开 repopeek.dev，项目和证据位置通过网址片段传递。网站托管服务会收到页面请求和 IP 地址。完整扫描会从托管平台读取公开文件，也可能从 npm 注册表获取软件包。你可以随时通过扩展程序弹窗关闭自动检查。</p>
 </section></main></html>

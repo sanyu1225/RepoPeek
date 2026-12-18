@@ -75,7 +75,12 @@ try {
   assert.equal(await popup.$eval("#privacy", el => el.textContent), catalog.privacy.message);
   assert.equal(await popup.$eval("#open", el => el.textContent), catalog.openReport.message);
   console.log("Chrome UI locale:", locale, "Popup locale:", catalog.languageTag.message);
+  assert.equal(await popup.$eval("#duration", el => el.value), "0");
+  assert.equal(await popup.$eval("#duration-label", el => el.textContent), catalog.durationLabel.message);
+  assert.equal(await popup.$eval("#duration option[value='5']", el => el.textContent),
+    catalog.seconds.message.replace("$1", "5"));
   await popup.click("#auto");
+  await page.bringToFront();
   await page.waitForSelector("aside");
   const client = await page.createCDPSession();
   const { root } = await client.send("DOM.getDocument", {depth:-1, pierce:true});
@@ -92,13 +97,34 @@ try {
   }
   assert.match(content, /saved\.js\.download:2/);
   assert.match(content, /repo=https%3A%2F%2Fgithub\.com%2Fteam%2Fwebsite%2Fcommit%2Fa{40}&scan=1&path=page_files%2Fsaved\.js\.download&rule=clipboardOverwrite&line=2/);
-  for (const [name, path, rule] of [["source", "unused.ts", "sourceSensitive"], ["readme", "README.md", "readmePipe"]]) {
-    await page.goto("https://github.com/team/" + name);
-    await page.waitForSelector("aside", {timeout: 6000});
-    const warning = await client.send("DOM.getDocument", {depth:-1, pierce:true});
-    const text = JSON.stringify(warning.root);
-    assert.ok(text.includes(path + ":2"));
-    assert.ok(text.includes("&path=" + path + "&rule=" + rule + "&line=2"));
+  const close = await page.waitForSelector('aria/' + catalog.dismiss.message);
+  assert.equal(await close.evaluate(el => el.textContent), "×");
+  await close.click();
+  await page.waitForSelector("aside", {hidden:true});
+
+  await page.goto("https://github.com/team/readme");
+  const tabId = await worker.evaluate(async () => (await chrome.tabs.query({active:true, currentWindow:true}))[0].id);
+  async function checkBadge(expected) {
+    await popup.waitForFunction(async (tabId, expected) =>
+      await chrome.action.getBadgeText({tabId}) === expected, {timeout:6000, polling:200}, tabId, expected);
   }
-  console.log("Chrome displayed the task, clipboard, README and source warnings with pinned evidence and removed the warning after navigation.");
+  await checkBadge("!");
+  assert.equal(await page.$("aside"), null);
+  const notice = await worker.evaluate(id => chrome.tabs.sendMessage(id, "scan-status"), tabId);
+  assert.equal(notice.state, "notice");
+  assert.match(notice.report, /&path=README.md&rule=readmePipe&line=2/);
+  await page.evaluate(() => history.pushState({}, "", "/team/readme/issues"));
+  await checkBadge("");
+
+  await page.goto("https://github.com/team/source");
+  await page.waitForSelector("aside");
+  const warning = await client.send("DOM.getDocument", {depth:-1, pierce:true});
+  assert.match(JSON.stringify(warning.root), /&path=unused.ts&rule=sourceSensitive&line=2/);
+  await page.mouse.move(0, 0);
+  await popup.select("#duration", "5");
+  await page.waitForSelector("aside", {hidden:true, timeout:9000});
+  await popup.reload();
+  await popup.waitForSelector("#duration option");
+  assert.equal(await popup.$eval("#duration", el => el.value), "5");
+  console.log("Verified task, clipboard and source warnings, passive README badge, manual and timed dismissal.");
 } finally { await browser.close(); rmSync(unpacked, {recursive:true, force:true}); }

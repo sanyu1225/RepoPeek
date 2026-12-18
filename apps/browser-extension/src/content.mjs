@@ -3,6 +3,24 @@ import { repositoryTarget } from "../extension/target.mjs";
 const message = key => chrome.i18n.getMessage(key);
 let current;
 let banner;
+let dismissSeconds = 0;
+let timer;
+function dismiss() {
+  clearTimeout(timer);
+  banner?.remove();
+  banner = undefined;
+}
+
+function scheduleDismissal() {
+  clearTimeout(timer);
+  if (!banner || !dismissSeconds || document.hidden || banner.matches(":hover, :focus-within")) return;
+  timer = setTimeout(dismiss, dismissSeconds * 1000);
+}
+document.addEventListener("visibilitychange", scheduleDismissal);
+
+function badge(visible) {
+  chrome.runtime.sendMessage({ type: "notice-badge", visible }).catch(() => {});
+}
 let generation = 0;
 let enabled = false;
 let status = { state: "off" };
@@ -15,15 +33,29 @@ async function refresh() {
   if (url === current) return;
   current = url;
   const revision = ++generation;
-  banner?.remove();
+  dismiss();
+  if (status.state === "notice") badge(false);
   status = { state: url ? "scanning" : "off" };
   if (!url) return;
   const result = await chrome.runtime.sendMessage("check-repository").catch(() => null);
   if (revision !== generation || repositoryTarget(location.href)?.url !== url) return;
   status = result ?? { state: "failed" };
+  if (status.state === "notice") badge(true);
   if (status.state !== "warning") return;
   banner = document.createElement("aside");
   const root = banner.attachShadow({ mode: "closed" });
+  const style = document.createElement("style");
+  style.textContent = `
+    button {
+      position:absolute; top:8px; right:8px; width:34px; height:34px;
+      display:grid; place-items:center; padding:0; border:0; border-radius:50%;
+      background:transparent; color:#d7e8e1; cursor:pointer; font:24px/1 system-ui;
+    }
+    button:hover { background:#ffffff20; color:white; }
+    :focus-visible { outline:2px solid #90ecc3; outline-offset:2px; }
+    strong { display:block; padding-right:32px; }
+    p { margin:10px 0; }
+  `;
   const panel = document.createElement("section");
   panel.setAttribute("role", "alert");
   panel.lang = message("languageTag");
@@ -39,20 +71,36 @@ async function refresh() {
   link.style.color = "#90ecc3";
   link.textContent = message("reviewCommit");
   const close = document.createElement("button");
-  close.style.marginInlineStart = "12px";
-  close.textContent = message("dismiss");
-  close.onclick = () => banner.remove();
+  close.type = "button";
+  close.title = message("dismiss");
+  close.setAttribute("aria-label", close.title);
+  close.textContent = "×";
+  close.onclick = dismiss;
   panel.append(title, details, link, close);
-  root.append(panel);
+  root.append(style, panel);
+  banner.addEventListener("mouseenter", scheduleDismissal);
+  banner.addEventListener("mouseleave", scheduleDismissal);
+  banner.addEventListener("focusin", scheduleDismissal);
+  banner.addEventListener("focusout", () => queueMicrotask(scheduleDismissal));
   document.body.append(banner);
+  scheduleDismissal();
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.autoScan) {
+  if (area !== "local") return;
+  if (changes.dismissSeconds) {
+    dismissSeconds = changes.dismissSeconds.newValue ?? 0;
+    scheduleDismissal();
+  }
+  if (changes.autoScan) {
     enabled = changes.autoScan.newValue === true;
     refresh();
   }
 });
-chrome.storage.local.get({ autoScan: false }).then(state => { enabled = state.autoScan; refresh(); });
+chrome.storage.local.get({ autoScan: false, dismissSeconds: 0 }).then(state => {
+  dismissSeconds = state.dismissSeconds;
+  enabled = state.autoScan;
+  refresh();
+});
 window.navigation?.addEventListener("currententrychange", refresh);
 document.addEventListener("turbo:load", refresh);
