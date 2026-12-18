@@ -15,7 +15,11 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -26,7 +30,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
-          node-version: '22'
+          node-version: ${{ matrix.node }}
+          check-latest: true
           cache: npm
       - run: npm ci
       - run: npm test
@@ -50,10 +55,18 @@ jobs:
       - name: Prepare local release archives and checksums
         run: npm run package:candidate
       - name: Save candidate for manual review
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && matrix.node == 24
         uses: actions/upload-artifact@v7
         with:
           name: repopeek-candidate-${{ github.sha }}
           path: release-candidate/
           if-no-files-found: error
           retention-days: 7
+
+  # Keep the required check name stable across Node.js matrix changes.
+  verify:
+    needs: test
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.test.result }}" = success

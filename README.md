@@ -72,7 +72,7 @@ These cases test known indicators. They cannot predict detection rates for new c
 
 ## Run locally
 
-Use Node.js 22 and npm. Install only RepoPeek’s dependencies in a trusted checkout. Keep the assignment in a separate directory.
+Use Node.js 24 and npm for development. CI tests Node.js 24 (24.24.0 or later) and 26 (26.15.1 or later). With nvm, run `nvm install` from the RepoPeek checkout before `npm ci`. Install only RepoPeek’s dependencies in a trusted checkout. Keep the assignment in a separate directory.
 
 ```sh
 git clone https://github.com/sanyu1225/RepoPeek.git
@@ -96,7 +96,7 @@ Exit code `1` means the risk threshold was reached. Otherwise, `2` indicates an 
 
 ### GitHub Actions
 
-On Linux with Node.js 22, disable credential persistence when checking out the target. Pin the [RepoPeek action](action.yml) to a trusted full commit SHA. [Configure the scan path, risk threshold and strict mode](docs/development.md#scan-a-directory-offline).
+On Linux with Node.js 24 or 26, disable credential persistence when checking out the target. Pin the [RepoPeek action](action.yml) to a trusted full commit SHA. [Configure the scan path, risk threshold and strict mode](docs/development.md#scan-a-directory-offline).
 
 ## Contributing
 

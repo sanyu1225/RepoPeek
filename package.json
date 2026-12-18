@@ -20,10 +20,10 @@
     "package:candidate": "node scripts/release-candidate.mjs"
   },
   "engines": {
-    "node": ">=20.9.0"
+    "node": "^24.24.0 || ^26.15.1"
   },
   "devDependencies": {
-    "@types/node": "^20",
+    "@types/node": "^24",
     "puppeteer-core": "^24.43.1",
     "typescript": "^5.9.0"
   }

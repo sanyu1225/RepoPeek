@@ -13,7 +13,7 @@ node apps/cli/dist/repopeek.cjs ../assignment --json --fail-on high
 
 The CLI skips node_modules and Git metadata except local hooks. It reports unsupported entries such as symlinks, limits traversal to 50,000 entries and caps total reads at 128 MiB. It never fetches registry archives. Exit code 1 indicates a finding at the selected threshold (high by default, review includes high, never disables this gate). Exit code 2 indicates an error or, with `--strict`, unavailable checks when the risk gate has not already failed. Check the JSON `incomplete` field even when the exit code is zero.
 
-For GitHub Actions on Linux with Node 22, check out the target with credential persistence disabled. Reference this repository's composite action at a trusted full commit SHA containing `action.yml`. Set `path` relative to the workspace, `fail-on` to high, review or never, and `strict` to true or false. The action installs RepoPeek's locked dependencies in a temporary directory and prints counts only. Never load an action from an untrusted target checkout.
+For GitHub Actions on Linux with Node.js 24 or 26, check out the target with credential persistence disabled. Reference this repository's composite action at a trusted full commit SHA containing `action.yml`. Set `path` relative to the workspace, `fail-on` to high, review or never, and `strict` to true or false. The action installs RepoPeek's locked dependencies in a temporary directory and prints counts only. Never load an action from an untrusted target checkout.
 
 ## Project layout
 
@@ -35,7 +35,9 @@ npm run build
 
 Run `npm run test:e2e` with Chrome installed (or set `CHROME_PATH` to its executable) to verify the browser worker, package archives, pinned evidence, history, print layout and local inputs using intercepted fixtures.
 
-The CI workflow runs the test suite, TypeScript checks, static build, and browser checks for the Web scanner and packaged extension. Set `REPOPEEK_TEST_SITE=https://repopeek.dev` when running `node --test test/npm-browser.test.mjs` to verify the deployed Web scanner against the release fixtures.
+Use the latest Node.js 24 patch for development (`nvm install` from the repository root). The two supported lines start at 24.24.0 and 26.15.1. The required `verify` check passes only when both matrix jobs succeed.
+
+On both Node.js 24 and 26, CI runs the test suite, TypeScript checks, static build, and browser checks for the Web scanner and packaged extension. Set `REPOPEEK_TEST_SITE=https://repopeek.dev` when running `node --test test/npm-browser.test.mjs` to verify the deployed Web scanner against the release fixtures.
 
 Serve the generated `apps/web/out/` directory on a static host. No backend service is required.
 
@@ -56,7 +58,7 @@ Build the store ZIP with `npm run package --workspace=@repopeek/browser-extensio
 
 ## Release candidates
 
-From a clean trusted checkout with Node 22, npm, zip, unzip and Chrome, run the following commands after `npm ci`.
+From a clean trusted checkout with Node.js 24, npm, zip, unzip and Chrome, run the following commands after `npm ci`.
 
 ```sh
 npm test
@@ -69,7 +71,7 @@ npm run package:candidate
 
 The last command packages the existing builds under `release-candidate/`. It checks archive integrity, the extension version, license files and third-party notices, then writes SHA-256 checksums. Only distribute the three archives listed in the latest `SHA256SUMS`. Regenerate all builds after a source change.
 
-A manual CI run stores the candidate as a GitHub Actions artifact for seven days. It does not create tags, publish releases, deploy the website or submit the extension. Before publishing, review the changelog, verify the extension permissions on a clean Chrome profile and test the deployed site in all three languages. The optional hosted CI check uses intercepted fixtures. A live scan of a trusted public repository is a separate check.
+A manual CI run stores the Node.js 24 candidate as a GitHub Actions artifact for seven days. It does not create tags, publish releases, deploy the website or submit the extension. Before publishing, review the changelog, verify the extension permissions on a clean Chrome profile and test the deployed site in all three languages. The optional hosted CI check uses intercepted fixtures. A live scan of a trusted public repository is a separate check.
 
 Each archive includes `THIRD_PARTY_NOTICES.txt`. CLI and extension notices use esbuild inputs. Web notices include non-optional production packages from the lockfile and available top-level Next.js compiled dependency licenses. This broader inventory can include build-only packages. Review entries marked as lacking a separate license file and any additional assets before redistribution.
 

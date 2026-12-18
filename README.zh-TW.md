@@ -72,7 +72,7 @@ RepoPeek 會找出開啟工作區時自動執行的任務、安裝腳本，以�
 
 ## 在本機執行
 
-使用 Node.js 22 和 npm。只在可信任的 RepoPeek 專案目錄中安裝 RepoPeek 自身的相依套件。請將待檢查的作業另放在其他目錄。
+建議使用 Node.js 24 和 npm 開發。CI 會測試 Node.js 24（最低 24.24.0）與 26（最低 26.15.1）。若使用 nvm，請在 RepoPeek 目錄中先執行 `nvm install`，再執行 `npm ci`。只在可信任的 RepoPeek 專案目錄中安裝 RepoPeek 自身的相依套件。請將待檢查的作業另放在其他目錄。
 
 ```sh
 git clone https://github.com/sanyu1225/RepoPeek.git
@@ -96,7 +96,7 @@ node apps/cli/dist/repopeek.cjs ../assignment --json --fail-on high
 
 ### GitHub Actions
 
-使用 Linux 與 Node.js 22。取出待掃描的程式碼時，請關閉憑證持久化，並用可信任的完整 commit SHA 指定 [RepoPeek Action](action.yml) 的版本。[設定掃描路徑、風險門檻與嚴格模式](docs/development.md#scan-a-directory-offline)。
+使用 Linux 與 Node.js 24 或 26。取出待掃描的程式碼時，請關閉憑證持久化，並用可信任的完整 commit SHA 指定 [RepoPeek Action](action.yml) 的版本。[設定掃描路徑、風險門檻與嚴格模式](docs/development.md#scan-a-directory-offline)。
 
 ## 參與貢獻
 

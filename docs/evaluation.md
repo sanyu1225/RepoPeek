@@ -16,7 +16,7 @@ The incident inputs reconstruct selected evidence from public reports. They exer
 
 ## Public project controls
 
-Run `npm run benchmark:projects` from a trusted RepoPeek checkout with Node 22. This opt-in test contacts raw.githubusercontent.com for [29 explicitly selected files at eight pinned commits](../test/reference-projects.mjs). It writes them under temporary directories, scans each directory offline and removes the files. No repository code or project installation runs. Missing downloads and high-priority alerts fail the command. The JSON output includes the full revision, findings and unavailable checks.
+Run `npm run benchmark:projects` from a trusted RepoPeek checkout with Node.js 24. This opt-in test contacts raw.githubusercontent.com for [29 explicitly selected files at eight pinned commits](../test/reference-projects.mjs). It writes them under temporary directories, scans each directory offline and removes the files. No repository code or project installation runs. Missing downloads and high-priority alerts fail the command. The JSON output includes the full revision, findings and unavailable checks.
 
 | Project | Files | High | Review | Unavailable checks |
 | --- | ---: | ---: | ---: | ---: |

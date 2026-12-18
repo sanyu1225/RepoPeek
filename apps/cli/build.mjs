@@ -9,7 +9,7 @@ const { metafile } = await build({
   entryPoints: ["apps/cli/main.ts"],
   platform: "node",
   mainFields: ["module", "main"],
-  target: "node20",
+  target: "node24",
   format: "cjs",
   bundle: true,
   outfile: "apps/cli/dist/repopeek.cjs",
