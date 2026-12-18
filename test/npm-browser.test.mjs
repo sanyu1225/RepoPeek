@@ -50,7 +50,7 @@ test("browser verifies package archives, assignment evidence and coverage", asyn
   const browser = await puppeteer.launch(process.env.CHROME_PATH
     ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
   t.after(() => browser.close());
-  for (const format of ["homepage", "npm", "pnpm", "yarn-classic", "yarn-modern", "bad-digest", "advisory-no-lock", "partial-empty", "source-batch", "folder", "zip"]) {
+  for (const format of ["homepage", "npm", "pnpm", "yarn-classic", "yarn-modern", "bad-digest", "advisory-no-lock", "partial-empty", "source-batch", "parallel-web", "folder", "zip"]) {
     const valid = format !== "bad-digest";
     await t.test(format, { timeout: 45_000 }, async scenario => {
       const page = await browser.newPage();
@@ -111,6 +111,15 @@ test("browser verifies package archives, assignment evidence and coverage", asyn
           }
           files["src/a.ts"] = "export const value = process.env.DEMO_TOKEN;";
           files["src/z.ts"] = 'import { value } from "./a"; fetch("/fixture", { body: value });';
+        }
+        let workers = 0;
+        let rawRequests = 0;
+        if (format === "parallel-web") {
+          for (const path of Object.keys(files)) delete files[path];
+          for (let i = 0; i < 80; i++) files["src/" + i + ".js"] = "export const value = " + i + ";";
+          files["src/clipboard.js"] = 'document.addEventListener("copy", e => { e.clipboardData.setData("text/plain", "demo"); e.preventDefault(); });';
+          files["src/source.js"] = 'mock.readFile("fixture/wallet.dat");';
+          page.on("workercreated", () => workers++);
         }
         let historyRequests = 0;
         let downloads = 0;
@@ -174,6 +183,7 @@ test("browser verifies package archives, assignment evidence and coverage", asyn
             }) });
           const prefix = `https://raw.githubusercontent.com/fixture/repo/${sha}/`;
           if (req.url().startsWith(prefix)) {
+            rawRequests++;
             const body = files[req.url().slice(prefix.length)];
             return req.respond({ headers, status: body ? 200 : 404, body: body ?? "" });
           }
@@ -378,6 +388,16 @@ test("browser verifies package archives, assignment evidence and coverage", asyn
           assert.ok(await page.$('.report-coverage[data-incomplete="true"]'));
           assert.match(await page.$eval(".risk-summary", el => el.textContent), /cannot establish safety/);
           assert.equal(await page.$(".findings"), null);
+          return;
+        }
+        if (format === "parallel-web") {
+          assert.ok(await page.$('[data-evidence*=clipboardOverwrite]'));
+          assert.ok(await page.$('[data-evidence*=sourceSensitive]'));
+          for (const group of ["source","web"]) {
+            assert.match(await page.$eval(`[data-coverage-group="${group}"]`, el => el.textContent), /82 checked/);
+          }
+          if (!hostedSite) assert.equal(rawRequests, 82);
+          scenario.diagnostic(`82 JS files, ${workers} workers, ${rawRequests} raw requests`);
           return;
         }
         if (format === "source-batch") {

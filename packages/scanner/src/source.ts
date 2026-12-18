@@ -1,3 +1,4 @@
+import { orderedReads } from "./ordered-reads";
 import { indicatorFindings } from "./indicators";
 import { name, qualified, secretKey, sensitive } from "./source-signals";
 import { sourceFlows } from "./source-flow";
@@ -101,35 +102,31 @@ export async function analyzeSource<Reason extends ScanMessage>(
   } else if (!paths.length) {
     result.checks.push({ path: coverage, status: "missing" });
   }
-  for (let i = 0; i < paths.length; i += 6) {
-    const batch = paths.slice(i, i + 6);
-    const files = await Promise.all(batch.map(path => sources.read(path)));
-    for (const [index, path] of batch.entries()) {
-      const file = files[index];
-      if (file.status !== "read") {
-        result.checks.push({ path, ...file });
-        continue;
-      }
-      // A change in an imported file may affect even an unchanged consumer.
-      // Only skip independent rules. Collect flow facts for every readable file.
-      const reused = reuseClean?.(path);
-      if (!reused) result.findings.push(...indicatorFindings(path, file.text));
-      try {
-        const ast = parse(file.text, {
-          sourceType: "unambiguous", allowReturnOutsideFunction: true, attachComment: false,
-          plugins: /\.[cm]?ts$/i.test(path)
-            ? [["typescript", { dts: /\.d\.[cm]?ts$/i.test(path) }]]
-            : /\.tsx$/i.test(path) ? ["typescript", "jsx"] : ["jsx"],
-        });
-        const root = ast.program as unknown as Node;
-        if (!reused) result.findings.push(...findings(path, inspect(root)));
-        flows.collect(path, root);
-        result.checks.push({ path, status: "checked" });
-      } catch {
-        result.checks.push({ path, status: "unavailable", reason: { key: "sourceParse" } });
-      }
+  const batchSize = sources.batchSize ?? 6;
+  await orderedReads(paths, batchSize, path => sources.read(path), (path, file) => {
+    if (file.status !== "read") {
+      result.checks.push({ path, ...file });
+      return;
     }
-  }
+    // A change in an imported file may affect even an unchanged consumer.
+    // Only skip independent rules. Collect flow facts for every readable file.
+    const reused = reuseClean?.(path);
+    if (!reused) result.findings.push(...indicatorFindings(path, file.text));
+    try {
+      const ast = parse(file.text, {
+        sourceType: "unambiguous", allowReturnOutsideFunction: true, attachComment: false,
+        plugins: /\.[cm]?ts$/i.test(path)
+          ? [["typescript", { dts: /\.d\.[cm]?ts$/i.test(path) }]]
+          : /\.tsx$/i.test(path) ? ["typescript", "jsx"] : ["jsx"],
+      });
+      const root = ast.program as unknown as Node;
+      if (!reused) result.findings.push(...findings(path, inspect(root)));
+      flows.collect(path, root);
+      result.checks.push({ path, status: "checked" });
+    } catch {
+      result.checks.push({ path, status: "unavailable", reason: { key: "sourceParse" } });
+    }
+  });
   flows.finish(result);
   return result;
 }

@@ -1,9 +1,9 @@
+import { orderedReads } from "./ordered-reads";
 import { type Node, node, children, identifier, literal, member, call } from "./syntax";
 import { parse } from "@babel/parser";
 import { parse as parseHtml } from "parse5";
 import type { FileResult, ScanMessage, ScanReport } from "./index";
 
-const filesPerBatch = 6;
 const htmlPath = /\.html?$/i;
 const scriptPath = /\.(?:m?js(?:\.download)?|jsx)$/i;
 const entryPoints = /^(?:public\/)?index\.html?$/i;
@@ -12,7 +12,7 @@ const coveragePath = "*.html / *.htm / *.js / *.mjs / *.jsx / README";
 
 export type WebSources<Reason extends ScanMessage> =
   | { status: "unavailable"; reason: Reason }
-  | { status: "read"; paths: string[]; truncated: boolean; read(path: string): Promise<FileResult<Reason>> };
+  | { status: "read"; paths: string[]; truncated: boolean; batchSize?: 4 | 6 | 10; read(path: string): Promise<FileResult<Reason>> };
 
 function callable(syntax: Node | undefined): syntax is Node & { type: "ArrowFunctionExpression" | "FunctionExpression" | "FunctionDeclaration" } {
   return syntax?.type === "ArrowFunctionExpression" || syntax?.type === "FunctionExpression" ||
@@ -219,6 +219,7 @@ export async function analyzeWeb<Reason extends ScanMessage>(
     result.checks.push({ path: coveragePath, status: "unavailable", reason: sources.reason });
     return result;
   }
+  const filesPerBatch = sources.batchSize ?? 6;
   const pages = sources.paths.filter(path => htmlPath.test(path)).sort();
   const readmes = sources.paths.filter(path => readmePath.test(path)).sort();
   const scriptFiles = sources.paths.filter(path => scriptPath.test(path)).sort();
@@ -283,17 +284,14 @@ export async function analyzeWeb<Reason extends ScanMessage>(
   }
 
   async function checkScripts(scripts: { path: string; page?: string }[]) {
-    for (let index = 0; index < scripts.length; index += filesPerBatch) {
-      const batch = scripts.slice(index, index + filesPerBatch);
-      const files = await Promise.all(batch.map(({ path }) => read(path)));
-      for (const [offset, { path, page }] of batch.entries()) {
-        const file = files[offset];
-        if (file.status !== "read") recordRead(path, file);
-        else if (inspect(path, file.text, 0, page)) result.checks.push({ path, status: "checked" });
-        else result.checks.push({ path, status: "unavailable", reason: { key: "webScriptParse" } });
-      }
-      reportProgress(batch.length);
-    }
+    let completed = 0;
+    await orderedReads(scripts, filesPerBatch, ({ path }) => read(path), ({ path, page }, file) => {
+      if (file.status !== "read") recordRead(path, file);
+      else if (inspect(path, file.text, 0, page)) result.checks.push({ path, status: "checked" });
+      else result.checks.push({ path, status: "unavailable", reason: { key: "webScriptParse" } });
+      if (++completed % filesPerBatch === 0) reportProgress(filesPerBatch);
+    });
+    if (completed % filesPerBatch) reportProgress(completed % filesPerBatch);
   }
 
   async function checkPages(paths: string[]) {

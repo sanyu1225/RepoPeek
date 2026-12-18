@@ -77,6 +77,10 @@ async function scan(job: Job) {
     if (check.reason?.key === "dependencyArchive") check.reason = { key: "localOffline" };
   }
   add(dependencies);
+  const parallel = job.kind === "remote" && job.inventory.status === "read" &&
+    navigator.hardwareConcurrency >= 4 && job.inventory.batchSize === 10 &&
+    job.inventory.paths.filter(path => /\.(?:m?js(?:\.download)?|jsx)$/i.test(path)).length >= 64;
+  const web = parallel ? request<ScanReport<ScanMessage> | undefined>({ parallelWeb: true }) : undefined;
   for (const [key, analyzeFiles] of [
     ["source", analyzeSource], ["python", analyzePython], ["automation", analyzeAutomation],
   ] as const) {
@@ -90,7 +94,11 @@ async function scan(job: Job) {
   }
   group = "web";
   progress();
-  add(await analyzeWeb<ScanMessage>(sources));
+  const parallelReport = await web;
+  if (parallelReport) {
+    for (const check of parallelReport.checks) if (check.status === "checked") seen.add(check.path);
+  }
+  add(parallelReport ?? await analyzeWeb<ScanMessage>(sources));
   group = "project";
   progress();
   add(await analyzeProject<ScanMessage>(sources));

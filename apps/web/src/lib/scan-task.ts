@@ -1,4 +1,4 @@
-import type { FileResult, ScanReport } from "@repopeek/scanner";
+import type { ScanReport } from "@repopeek/scanner";
 import type { LockedPackage } from "@repopeek/scanner/dependencies";
 import { createRepositoryReader, readWebSources, resolveRepository, type Host } from "./github";
 import { createCheckCache, type CleanPaths } from "./scan-cache";
@@ -15,9 +15,10 @@ export type Report = {
   findings: ScanReport["findings"];
   checkGroups: Partial<Record<Group, ScanReport<ScanMessage>["checks"]>>;
 };
+export type RemoteInventory = { status: "read"; paths: string[]; truncated: boolean; batchSize: 4 | 6 | 10 };
 export type Job = LocalInput | { kind: "remote"; reuse?: CleanPaths; inventory:
-  { status: "read"; paths: string[]; truncated: boolean } | { status: "unavailable"; reason: ScanMessage } };
-export type Request = { path: string; inventory: boolean } | { dependency: LockedPackage };
+  RemoteInventory | { status: "unavailable"; reason: ScanMessage } };
+export type Request = { parallelWeb: true } | { path: string; inventory: boolean } | { dependency: LockedPackage };
 export type Reply = { progress: Progress } | { result: Pick<Report, "findings" | "checkGroups" | "reused">; clean?: CleanPaths } |
   { error: ScanMessage } | { request: Request };
 
@@ -30,20 +31,48 @@ export async function runScan(input: string | LocalInput, signal: AbortSignal, u
   const job: Job = typeof input !== "string" ? input : {
     kind: "remote", reuse: ids && revision ? cache.lookup(revision.name, ids) : undefined,
     inventory: tree?.status === "read"
-      ? { status: "read", paths: tree.paths, truncated: tree.truncated }
+      ? { status: "read", paths: tree.paths, truncated: tree.truncated, batchSize: tree.batchSize }
       : { status: "unavailable", reason: tree?.reason ?? { key: "webTreeUnreadable" } },
   };
   // The worker never chooses a host. Only the pinned reader and the validated
   // registry adapter handle remote I/O. Local jobs have neither capability.
+  let webWorker: Worker | undefined;
+  // Keep JS/TS flow analysis in one worker. Only independent web checks run
+  // in parallel, sharing the same pinned reader and its pending downloads.
+  async function scanWeb() {
+    if (job.kind !== "remote" || !tree || tree.status !== "read") return;
+    try {
+      const helper = new Worker(new URL("./web.worker.ts", import.meta.url));
+      webWorker = helper;
+      return await new Promise<ScanReport<ScanMessage> | undefined>(resolve => {
+        helper.onerror = event => { event.preventDefault(); resolve(undefined); };
+        helper.onmessageerror = () => resolve(undefined);
+        helper.onmessage = ({data, ports}: MessageEvent<{ path: string } | { result?: ScanReport<ScanMessage> }>) => {
+          if (signal.aborted) return;
+          if ("path" in data) {
+            tree.read(data.path).then(file => ports[0].postMessage(file), () => resolve(undefined));
+          } else resolve(data.result);
+        };
+        helper.postMessage(job.inventory);
+      });
+    } catch {
+      return undefined;
+    } finally {
+      webWorker?.terminate();
+    }
+  }
   async function respond(req: Request) {
     if (!read || signal.aborted) throw new Error();
+    if ("parallelWeb" in req) return scanWeb();
     if ("dependency" in req) {
       const { readNpmPackage } = await import("./npm");
       return readNpmPackage(req.dependency, signal);
     }
-    const file: FileResult<ScanMessage> = req.inventory && tree?.status === "read"
-      ? await tree.read(req.path) : await read(req.path);
-    return file;
+    if (tree?.status === "read") {
+      if (req.inventory) return tree.read(req.path);
+      if (revision?.host === "github.com") return tree.readKnown(req.path);
+    }
+    return read(req.path);
   }
   const worker = new Worker(new URL("./scan.worker.ts", import.meta.url));
   try {
@@ -65,5 +94,5 @@ export async function runScan(input: string | LocalInput, signal: AbortSignal, u
       };
       worker.postMessage(job);
     });
-  } finally { worker.terminate(); }
+  } finally { worker.terminate(); webWorker?.terminate(); }
 }

@@ -320,32 +320,56 @@ export function validPath(path: unknown): path is string {
     path.split("/").every(part => part && part !== "." && part !== "..");
 }
 
-export function createRepositoryReader(revision: Revision, signal?: AbortSignal): RepositoryReader {
+export function createBlobCache() {
+  const entries = new Map<string, { file: TextFile; weight: number }>();
+  let bytes = 0;
+  return {
+    get(key: string) {
+      const entry = entries.get(key);
+      if (!entry) return;
+      entries.delete(key);
+      entries.set(key, entry);
+      return entry.file;
+    },
+    put(key: string, file: TextFile) {
+      if (entries.has(key)) return;
+      const weight = 2 * key.length + (file.status === "read" ? 2 * file.text.length + (file.header?.length ?? 0) : 0);
+      entries.set(key, { file, weight });
+      bytes += weight;
+      while (entries.size > cachedFiles || bytes > cachedTextBytes) {
+        const [old, entry] = entries.entries().next().value!;
+        entries.delete(old);
+        bytes -= entry.weight;
+      }
+    },
+    clear() { entries.clear(); bytes = 0; },
+  };
+}
+
+export function createRepositoryReader(revision: Revision, signal?: AbortSignal,
+  shared?: { blobs: ReturnType<typeof createBlobCache>; ids: Record<string, string> }): RepositoryReader {
   const pending = new Map<string, Promise<TextFile>>();
-  const cache = new Map<string, { file: TextFile; weight: number }>();
-  let cacheBytes = 0;
+  const cache = createBlobCache();
 
   async function getFile(path: string) {
     const cached = cache.get(path);
-    if (cached) {
-      cache.delete(path);
-      cache.set(path, cached);
-      return cached.file;
-    }
+    if (cached) return cached;
     const active = pending.get(path);
     if (active) return active;
+
+    // Only the extension opts into reuse across commits. Require the same
+    // public GitHub repository, exact path and validated inventory blob ID.
+    const id = shared?.ids[path];
+    const key = revision.host === "github.com" && id && fullSha.test(id)
+      ? JSON.stringify([revision.name, path, id]) : undefined;
+    const hit = key && shared?.blobs.get(key);
+    if (hit) return hit;
 
     // Readers with smaller limits can share the same pinned response.
     const fetchFile = readFile(revision, path, signal, webFileBytes).then(file => {
       if (file.status === "unavailable" && file.reason.key !== "sizeLimit") return file;
-      const weight = file.status === "read" ? file.text.length * 2 + (file.header?.length ?? 0) : 0;
-      cache.set(path, { file, weight });
-      cacheBytes += weight;
-      while (cache.size > cachedFiles || cacheBytes > cachedTextBytes) {
-        const [oldPath, oldest] = cache.entries().next().value!;
-        cache.delete(oldPath);
-        cacheBytes -= oldest.weight;
-      }
+      if (key && file.status === "read" && !signal?.aborted) shared?.blobs.put(key, file);
+      cache.put(path, file);
       return file;
     }).finally(() => pending.delete(path));
     pending.set(path, fetchFile);
@@ -516,6 +540,19 @@ async function hostedTree({ host, name, sha }: Revision, signal?: AbortSignal): 
   return { entries, truncated: true };
 }
 
+// Bound in-flight file payloads on slower connections and large-file trees.
+// This controls scheduling only. All supported paths are still inspected.
+function remoteBatchSize(files: Map<string, number>): 4 | 6 | 10 {
+  const network = (globalThis.navigator as Navigator & {
+    connection?: { effectiveType?: string; saveData?: boolean };
+  } | undefined)?.connection;
+  if (network?.saveData || /^(slow-2g|2g|3g)$/.test(network?.effectiveType ?? "")) return 4;
+  if (files.size < 32) return 6;
+  let bytes = 0;
+  for (const size of files.values()) bytes += Math.min(size, webFileBytes);
+  return bytes > files.size * 128 * 1024 ? 4 : 10;
+}
+
 export async function readWebSources(
   revision: Revision,
   { signal, read = createRepositoryReader(revision, signal) }: { signal?: AbortSignal; read?: RepositoryReader } = {},
@@ -547,9 +584,18 @@ export async function readWebSources(
     }
 
     const { truncated } = tree;
+    // A complete tree establishes absence. A truncated tree cannot.
+    const readKnown: RepositoryReader = async (path, limit) => {
+      signal?.throwIfAborted();
+      if (!validPath(path) || otherPaths.has(path)) return { status: "unavailable", reason: { key: "webFileUnsupported" } };
+      if (!truncated && !regularFiles.has(path)) return { status: "missing" };
+      return read(path, limit);
+    };
     return {
       status: "read" as const,
       blobIds,
+      readKnown,
+      batchSize: remoteBatchSize(regularFiles),
       paths: [...regularFiles.keys(), ...otherPaths],
       truncated,
       read: async (path: string): Promise<RepositoryFile> => {

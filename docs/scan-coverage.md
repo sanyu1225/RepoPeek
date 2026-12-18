@@ -18,7 +18,9 @@ On GitHub, expand **Repository history and fork changes** to request project and
 
 Use **Explore evidence paths** to select a finding and follow its available source and destination links. **Copy revision link** creates a GitHub link that starts a fresh scan of the same commit with the current rules. It does not publish a report. **Export JSON** saves the report and **Print / Save PDF** opens the browser print dialog. Expand file coverage before printing to include it. Reports mask command and script fields and some credential patterns. Review exports before sharing because paths and other labels may still contain private information.
 
-On repeated GitHub scans the page can reuse completed, finding-free source, Python, automation and project checks with the same path and blob ID. Cross-file source analysis runs again. The in-memory cache covers one repository, up to 2,048 entries and 2 MiB of string data. Reloading clears it. Local scans do not use it.
+For larger remote scans on devices with at least four logical processors, the page can run web checks in a second worker while the main scan worker analyzes source. Both workers share one commit-pinned reader. If the helper fails, the main worker retries the web checks. The reader uses a complete GitHub tree to skip requests for absent paths. A truncated tree still allows direct checks of known configuration paths.
+
+On repeated GitHub scans the page can reuse completed, finding-free source, Python and automation checks with the same path and blob ID. Cross-file source analysis runs again. The in-memory cache covers one repository, up to 2,048 entries and 2 MiB of string data. Reloading clears it. Local scans do not use it.
 
 **Saved scans** stores up to 20 public revisions only when explicitly saved. This browser stores metadata and finding references in local storage. Compare with a saved revision of the same project to see new and absent rule matches by path and package, ignoring line shifts. Differences can also reflect changed rules or coverage. Clear history from the same panel.
 
