@@ -15,6 +15,20 @@ permissions:
   contents: read
 
 jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          check-latest: true
+      - run: npm audit --audit-level=low
+      - run: node --test test/dependabot-merge.test.mjs
+
   test:
     strategy:
       fail-fast: false
@@ -65,8 +79,8 @@ jobs:
 
   # Keep the required check name stable across Node.js matrix changes.
   verify:
-    needs: test
+    needs: [audit, test]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - run: test "${{ needs.test.result }}" = success
+      - run: test "${{ needs.audit.result }}" = success && test "${{ needs.test.result }}" = success
