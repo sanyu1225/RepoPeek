@@ -67,6 +67,8 @@ try {
   assert.equal(await page.$("aside"), null);
   const popup = await browser.newPage();
   await popup.goto("chrome-extension://" + id + "/popup.html");
+  // Options are populated after the asynchronous storage read.
+  await popup.waitForSelector("#duration option");
   const locale = await popup.evaluate(() => chrome.i18n.getUILanguage());
   if (language) assert.equal(locale, language);
   const catalog = JSON.parse(readFileSync(join(unpacked, "_locales", locale === "zh-CN" ? "zh_CN" : locale === "zh-TW" ? "zh_TW" : "en", "messages.json"), "utf8"));
