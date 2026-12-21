@@ -243,8 +243,9 @@ function inspectPython(source: string) {
         return trace(value.firstChild, scope, "response", depth + 1);
       }
       if (want === "secret") {
-        const [receiver, bracket, key] = children(value);
-        if (bracket?.name === "[" && key && secretName(key) && environment(receiver, scope)) return value.from;
+        const [receiver, ...member] = children(value);
+        const [bracket, key, close] = member[0]?.name === "Subscript" ? children(member[0]) : member;
+        if (bracket?.name === "[" && key && close?.name === "]" && secretName(key) && environment(receiver, scope)) return value.from;
       }
     }
     if (want === "secret" && ["DictionaryExpression", "ArrayExpression", "TupleExpression"].includes(value.name)) {
