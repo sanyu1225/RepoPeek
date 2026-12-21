@@ -4,7 +4,9 @@ updates:
   - package-ecosystem: npm
     directory: "/"
     schedule:
-      interval: weekly
+      interval: cron
+      cronjob: '7 */2 * * *'
+    rebase-strategy: auto
     open-pull-requests-limit: 3
     groups:
       compatible-updates:
@@ -12,5 +14,7 @@ updates:
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
-      interval: weekly
+      interval: cron
+      cronjob: '37 */2 * * *'
+    rebase-strategy: auto
     open-pull-requests-limit: 2
