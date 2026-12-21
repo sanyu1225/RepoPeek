@@ -23,7 +23,7 @@
     "node": "^24.24.0 || ^26.15.1"
   },
   "devDependencies": {
-    "@types/node": "^24",
+    "@types/node": "^26",
     "puppeteer-core": "^26.3.0",
     "typescript": "^5.9.0"
   }
