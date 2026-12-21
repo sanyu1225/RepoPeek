@@ -19,7 +19,7 @@ const unpacked = mkdtempSync(join(tmpdir(), "repopeek-store-"));
 try {
   const { version } = JSON.parse(readFileSync("extension/manifest.json", "utf8"));
   execFileSync("unzip", ["-q", `dist/repopeek-${version}.zip`, "-d", unpacked]);
-  const id = await browser.installExtension(unpacked);
+  const { id } = await browser.installExtension(unpacked);
   const target = await browser.waitForTarget(t => t.type() === "service_worker" && t.url().includes(id));
   const worker = await target.worker();
   await worker.evaluate(() => {

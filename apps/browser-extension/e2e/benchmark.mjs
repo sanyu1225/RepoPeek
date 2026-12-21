@@ -13,7 +13,7 @@ const browser = await puppeteer.launch({ enableExtensions: true, pipe: true,
 const dir = mkdtempSync(join(tmpdir(), "repopeek-timing-"));
 try {
   execFileSync("unzip", ["-q", "dist/repopeek-" + version + ".zip", "-d", dir]);
-  const id = await browser.installExtension(dir);
+  const { id } = await browser.installExtension(dir);
   const target = await browser.waitForTarget(t => t.type() === "service_worker" && t.url().includes(id));
   const worker = await target.worker();
   const page = await browser.newPage();
