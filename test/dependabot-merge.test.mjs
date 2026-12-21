@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 const fakeGh = `#!/usr/bin/env node
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, existsSync, writeFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 const scenario = process.env.SCENARIO;
 const repo = 'owner/repo';
@@ -20,11 +20,19 @@ const pr = {
 };
 const print = data => console.log(JSON.stringify(data));
 const record = action => appendFileSync(process.env.CALLS, action + '\\n');
+const repeat = name => {
+  const marker = process.env.CALLS + '.' + name;
+  const seen = existsSync(marker);
+  writeFileSync(marker, '');
+  return seen;
+};
 const path = args.find(arg => arg.startsWith('repos/')) ?? '';
 if (args[0] === 'api') {
   if (path.includes('/pulls?')) print([[pr]]);
-  else if (path.endsWith('/pulls/1')) print(pr);
-  else if (path.includes('/git/ref/heads/main')) console.log('b'.repeat(40));
+  else if (path.endsWith('/pulls/1')) {
+    if (repeat('head') && scenario === 'head-changed') pr.head.sha = 'c'.repeat(40);
+    print(pr);
+  } else if (path.includes('/git/ref/heads/main')) console.log(repeat('base') && scenario === 'base-changed' ? 'c'.repeat(40) : 'b'.repeat(40));
   else if (path.includes('/compare/')) console.log(scenario === 'stale' ? 1 : 0);
   else if (path.includes('/workflows/ci.yml/runs')) print({ workflow_runs: [{
     id: 1, run_attempt: 1, head_branch: pr.head.ref, created_at: '2026-01-01T00:00:00Z',
@@ -50,7 +58,7 @@ if (args[0] === 'api') {
 else throw new Error('Unexpected gh call: ' + args.join(' '));
 `;
 
-for (const scenario of ["pass", "human", "draft", "stale", "ci-failure", "audit-failure", "preview-failure", "preview-spoof", "pending"]) {
+for (const scenario of ["pass", "human", "draft", "stale", "ci-failure", "audit-failure", "preview-failure", "preview-spoof", "pending", "head-changed", "base-changed"]) {
   test(`Dependabot merge gate: ${scenario}`, () => {
     const dir = mkdtempSync(join(tmpdir(), "repopeek-merge-test-"));
     try {

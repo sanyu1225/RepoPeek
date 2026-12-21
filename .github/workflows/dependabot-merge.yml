@@ -6,7 +6,7 @@ on:
     types: [completed]
   schedule:
     # Recheck when an external check (such as Cloudflare) finishes after CI.
-    - cron: '17,47 * * * *'
+    - cron: '17 */2 * * *'
   workflow_dispatch:
 
 permissions:
