@@ -1,0 +1,37 @@
+name: Merge verified Dependabot updates
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  schedule:
+    # Recheck when an external check (such as Cloudflare) finishes after CI.
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  checks: read
+  contents: write
+  pull-requests: write
+  statuses: read
+
+concurrency:
+  group: dependabot-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Run only default-branch automation with the write token.
+      # Never check out or execute code from a pull request in this job.
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - run: bash scripts/merge-dependabot.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
