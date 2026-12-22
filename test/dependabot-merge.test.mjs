@@ -11,6 +11,8 @@ const args = process.argv.slice(2);
 const scenario = process.env.SCENARIO;
 const repo = 'owner/repo';
 const head = 'a'.repeat(40);
+const original = 'd'.repeat(40);
+const repaired = ['repair-pass', 'repair-protected', 'repair-rename', 'repair-unrecognized'].includes(scenario);
 const bot = { login: 'dependabot[bot]', type: 'Bot' };
 const pr = {
   number: 1, state: 'open', draft: scenario === 'draft', merged: false, mergeable: true,
@@ -33,6 +35,15 @@ if (args[0] === 'api') {
     if (repeat('head') && scenario === 'head-changed') pr.head.sha = 'c'.repeat(40);
     print(pr);
   } else if (path.includes('/git/ref/heads/main')) console.log(repeat('base') && scenario === 'base-changed' ? 'c'.repeat(40) : 'b'.repeat(40));
+  else if (path.includes('/pulls/1/commits?')) print([[{
+    sha: repaired ? original : head, author: bot, commit: { message: 'chore(deps): Bump example' },
+  }, ...(repaired ? [{ sha: head, author: { login: 'copilot-swe-agent[bot]' }, commit: {
+    message: scenario === 'repair-unrecognized' ? 'Unrelated edit' : 'fix: Repair Dependabot CI compatibility',
+  } }] : [])]]);
+  else if (path.includes('/compare/' + original + '...')) print({ files: [{
+    filename: scenario === 'repair-protected' ? '.github/workflows/ci.yml' : 'test/tsconfig.json',
+    ...(scenario === 'repair-rename' ? { previous_filename: 'scripts/merge-dependabot.sh' } : {}),
+  }] });
   else if (path.includes('/compare/')) console.log(scenario === 'stale' ? 1 : 0);
   else if (path.includes('/workflows/ci.yml/runs')) print({ workflow_runs: [{
     id: 1, run_attempt: 1, head_branch: pr.head.ref, created_at: '2026-01-01T00:00:00Z',
@@ -58,7 +69,7 @@ if (args[0] === 'api') {
 else throw new Error('Unexpected gh call: ' + args.join(' '));
 `;
 
-for (const scenario of ["pass", "human", "draft", "stale", "ci-failure", "audit-failure", "preview-failure", "preview-spoof", "pending", "head-changed", "base-changed"]) {
+for (const scenario of ["pass", "human", "draft", "stale", "ci-failure", "audit-failure", "preview-failure", "preview-spoof", "pending", "head-changed", "base-changed", "repair-pass", "repair-protected", "repair-rename", "repair-unrecognized"]) {
   test(`Dependabot merge gate: ${scenario}`, () => {
     const dir = mkdtempSync(join(tmpdir(), "repopeek-merge-test-"));
     try {
@@ -70,7 +81,7 @@ for (const scenario of ["pass", "human", "draft", "stale", "ci-failure", "audit-
         encoding: "utf8",
       });
       assert.equal(result.status, 0, result.stderr);
-      assert.equal(readFileSync(calls, "utf8"), scenario === "pass" ? "merge\ndispatch\n" : "");
+      assert.equal(readFileSync(calls, "utf8"), ["pass", "repair-pass"].includes(scenario) ? "merge\ndispatch\n" : "");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

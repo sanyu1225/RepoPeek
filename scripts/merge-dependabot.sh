@@ -14,6 +14,36 @@ is_eligible() {
   ' >/dev/null
 }
 
+has_safe_repair() {
+  local number="$1" head="$2" commits original changes
+  commits=$(gh api --paginate --slurp "repos/$repo/pulls/$number/commits?per_page=100") || return 1
+
+  # Only accept the bot's original commits followed by at most two focused
+  # compatibility repairs. Other edits require manual review.
+  original=$(jq -er --arg head "$head" '
+    [.[][]] as $commits
+    | ($commits | map(.author.login != "dependabot[bot]") | index(true) // length) as $first_repair
+    | $commits[:$first_repair] as $original
+    | $commits[$first_repair:] as $repairs
+    | select(($original | length) > 0 and $commits[-1].sha == $head
+      and ($repairs | length) <= 2
+      and all($repairs[]; .commit.message | startswith("fix: Repair Dependabot CI compatibility")))
+    | $original[-1].sha
+  ' <<< "$commits") || return 1
+  [[ "$original" == "$head" ]] && return 0
+
+  changes=$(gh api "repos/$repo/compare/$original...$head") || return 1
+  # Repair code may fix source, tests and compiler configuration. It may
+  # never rewrite workflows, dependency manifests, build/test entry points,
+  # or the code and fixtures that enforce the merge safety checks.
+  jq -e '
+    def allowed:
+      test("^(apps/(cli/(main\\.ts|tsconfig\\.json)$|web/(src/|test/|tsconfig\\.json$)|browser-extension/(src/|extension/|test/|e2e/))|packages/scanner/(src/|test/|tsconfig\\.json$)|test/tsconfig\\.json$)");
+    .files | length > 0 and length < 300 and all(.[];
+      (.filename | allowed) and ((.previous_filename // .filename) | allowed))
+  ' <<< "$changes" >/dev/null
+}
+
 pulls=$(gh api --paginate --slurp "repos/$repo/pulls?state=open&base=main&per_page=100")
 numbers=$(jq -r '.[][] | select(.user.login == "dependabot[bot]") | .number' <<< "$pulls")
 
@@ -31,6 +61,11 @@ for number in $numbers; do
   behind=$(gh api "repos/$repo/compare/$base...$head" --jq '.behind_by')
   if [[ "$behind" != 0 ]]; then
     echo "PR #$number must be rebased against the current main."
+    continue
+  fi
+
+  if ! has_safe_repair "$number" "$head"; then
+    echo "PR #$number has unrecognized commits or repairs outside the compatibility scope; manual review required."
     continue
   fi
 
