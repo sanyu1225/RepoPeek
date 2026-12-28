@@ -85,14 +85,35 @@ export const npmAdvisories: readonly NpmAdvisory[] = [
     "version": "5.1.49",
     "id": "MAL-2026-21875",
     "url": "https://osv.dev/vulnerability/MAL-2026-21875",
-    "modified": "2026-12-14T19:45:21.422399793Z"
+    "modified": "2026-12-24T20:15:10.834068263Z"
   },
   {
     "name": "@exla/rudder",
     "version": "5.1.57",
     "id": "MAL-2026-21875",
     "url": "https://osv.dev/vulnerability/MAL-2026-21875",
-    "modified": "2026-12-14T19:45:21.422399793Z"
+    "modified": "2026-12-24T20:15:10.834068263Z"
+  },
+  {
+    "name": "@exla/rudder",
+    "version": "6.0.0",
+    "id": "MAL-2026-21875",
+    "url": "https://osv.dev/vulnerability/MAL-2026-21875",
+    "modified": "2026-12-24T20:15:10.834068263Z"
+  },
+  {
+    "name": "@exla/rudder",
+    "version": "6.2.0",
+    "id": "MAL-2026-21875",
+    "url": "https://osv.dev/vulnerability/MAL-2026-21875",
+    "modified": "2026-12-24T20:15:10.834068263Z"
+  },
+  {
+    "name": "@exla/rudder",
+    "version": "6.4.0",
+    "id": "MAL-2026-21875",
+    "url": "https://osv.dev/vulnerability/MAL-2026-21875",
+    "modified": "2026-12-24T20:15:10.834068263Z"
   },
   {
     "name": "@huobi-lib/vulcan-js-sdk",
